@@ -12,6 +12,7 @@ import {
 const app = express();
 
 app.use(express.json({ limit: "10kb" }));
+app.use(express.static("public"));
 
 const {
   LIVEKIT_URL,
