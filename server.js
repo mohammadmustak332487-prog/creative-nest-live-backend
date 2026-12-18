@@ -2,8 +2,7 @@
 import express from "express";
 import cors from "cors";
 import { rateLimit } from "express-rate-limit";
-import { timingSafeEqual } from "node:crypto";
-import { randomUUID } from "node:crypto";
+import { timingSafeEqual, randomUUID } from "node:crypto";
 import {
   AccessToken,
   RoomServiceClient
@@ -34,7 +33,9 @@ const required = {
 };
 
 for (const [name, value] of Object.entries(required)) {
-  if (!value) throw new Error(`Missing environment variable: ${name}`);
+  if (!value) {
+    throw new Error(`Missing environment variable: ${name}`);
+  }
 }
 
 if (!LIVEKIT_URL.startsWith("wss://")) {
@@ -92,7 +93,7 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Host starts the class and receives publishing permission.
+// HOST TOKEN
 app.post("/api/token/host", hostOnly, async (req, res) => {
   try {
     const rooms = await roomService.listRooms([ROOM_NAME]);
@@ -109,7 +110,7 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
       LIVEKIT_API_KEY,
       LIVEKIT_API_SECRET,
       {
-        identity: `host-${Date.now()}`,
+        identity: `host-${randomUUID()}`,
         ttl: "1h"
       }
     );
@@ -118,6 +119,7 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
       roomJoin: true,
       room: ROOM_NAME,
       canPublish: true,
+      canPublishData: true,
       canSubscribe: true
     });
 
@@ -126,15 +128,17 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
       roomName: ROOM_NAME,
       token: await token.toJwt()
     });
+
   } catch (error) {
     console.error("Host token error:", error.message);
+
     res.status(500).json({
       error: "Could not start live session"
     });
   }
 });
 
-// Students receive viewing-only permission.
+// STUDENT TOKEN
 app.post("/api/token/viewer", async (req, res) => {
   try {
     const { accessCode } = req.body || {};
@@ -149,7 +153,7 @@ app.post("/api/token/viewer", async (req, res) => {
       LIVEKIT_API_KEY,
       LIVEKIT_API_SECRET,
       {
-        identity: `viewer-${randomUUID()}`,
+        identity: `student-${randomUUID()}`,
         ttl: "1h"
       }
     );
@@ -157,7 +161,8 @@ app.post("/api/token/viewer", async (req, res) => {
     token.addGrant({
       roomJoin: true,
       room: ROOM_NAME,
-      canPublish: false,
+      canPublish: true,
+      canPublishData: true,
       canSubscribe: true
     });
 
@@ -166,15 +171,17 @@ app.post("/api/token/viewer", async (req, res) => {
       roomName: ROOM_NAME,
       token: await token.toJwt()
     });
+
   } catch (error) {
-    console.error("Viewer token error:", error.message);
+    console.error("Student token error:", error.message);
+
     res.status(500).json({
-      error: "Could not create viewer token"
+      error: "Could not create student token"
     });
   }
 });
 
-// Host ends the live class.
+// END LIVE
 app.post("/api/live/end", hostOnly, async (req, res) => {
   try {
     const rooms = await roomService.listRooms([ROOM_NAME]);
@@ -183,9 +190,13 @@ app.post("/api/live/end", hostOnly, async (req, res) => {
       await roomService.deleteRoom(ROOM_NAME);
     }
 
-    res.json({ status: "Live session ended" });
+    res.json({
+      status: "Live session ended"
+    });
+
   } catch (error) {
     console.error("End live error:", error.message);
+
     res.status(500).json({
       error: "Could not end live session"
     });
