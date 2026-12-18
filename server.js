@@ -86,11 +86,57 @@ function hostOnly(req, res, next) {
   next();
 }
 
+// CHECK HOST PRESENCE
+async function isHostPresent() {
+  try {
+    const rooms = await roomService.listRooms([ROOM_NAME]);
+
+    if (!rooms.some(room => room.name === ROOM_NAME)) {
+      return false;
+    }
+
+    const participants =
+      await roomService.listParticipants(ROOM_NAME);
+
+    return participants.some(participant =>
+      participant.identity.startsWith("host-")
+    );
+
+  } catch (error) {
+    console.error("Host presence check:", error.message);
+    return false;
+  }
+}
+
 app.get("/health", (req, res) => {
   res.json({
     status: "online",
     service: "Creative Nest Live"
   });
+});
+
+// LIVE STATUS
+app.get("/api/live/status", async (req, res) => {
+  try {
+    const hostPresent = await isHostPresent();
+
+    res.json({
+      success: true,
+      hostPresent,
+      message: hostPresent
+        ? "Host is in the room"
+        : "Host is not in the room"
+    });
+
+  } catch (error) {
+    console.error("Live status error:", error.message);
+
+    res.status(500).json({
+      success: false,
+      hostPresent: false,
+      message: "Unable to check live status"
+    });
+  }
 });
 
 // HOST TOKEN
@@ -149,6 +195,16 @@ app.post("/api/token/viewer", async (req, res) => {
       });
     }
 
+    // CHECK IF HOST IS LIVE
+    const hostPresent = await isHostPresent();
+
+    if (!hostPresent) {
+      return res.status(409).json({
+        error: "Host is not in the room",
+        hostPresent: false
+      });
+    }
+
     const token = new AccessToken(
       LIVEKIT_API_KEY,
       LIVEKIT_API_SECRET,
@@ -204,5 +260,7 @@ app.post("/api/live/end", hostOnly, async (req, res) => {
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Creative Nest Live running on port ${PORT}`);
+  console.log(
+    `Creative Nest Live running on port ${PORT}`
+  );
 });
