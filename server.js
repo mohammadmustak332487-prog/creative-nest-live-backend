@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import { timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   AccessToken,
   RoomServiceClient
@@ -147,7 +148,7 @@ app.post("/api/token/viewer", async (req, res) => {
       LIVEKIT_API_KEY,
       LIVEKIT_API_SECRET,
       {
-        identity: `viewer-${crypto.randomUUID()}`,
+        identity: `viewer-${randomUUID()}`,
         ttl: "1h"
       }
     );
