@@ -1,7 +1,7 @@
 
 import express from "express";
 import cors from "cors";
-const rateLimit = require('express-rate-limit');
+import { rateLimit } from "express-rate-limit";
 import { timingSafeEqual } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import {
