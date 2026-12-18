@@ -1,1 +1,91 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Creative Nest Live</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:#0b1120;
+  color:white;
+  font-family:Arial,sans-serif;
+  min-height:100vh;
+  display:grid;
+  place-items:center;
+  padding:20px;
+}
+.card{
+  width:100%;
+  max-width:420px;
+  background:#172033;
+  padding:30px;
+  border-radius:18px;
+  text-align:center;
+  border:1px solid #334155;
+}
+h1{color:#60a5fa}
+input,button{
+  width:100%;
+  padding:15px;
+  margin-top:15px;
+  border:0;
+  border-radius:9px;
+  font-size:16px;
+}
+button{
+  background:#2563eb;
+  color:white;
+  font-weight:bold;
+  cursor:pointer;
+}
+#message{color:#93c5fd}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>CREATIVE NEST LIVE</h1>
+  <h2>Student Dashboard</h2>
+  <p>Join your live class</p>
+  <input id="code" type="password"
+  placeholder="Enter Student Access Code">
+  <button onclick="joinLive()">JOIN LIVE CLASS</button>
+  <p id="message"></p>
+</div>
+
+<script>
+async function joinLive(){
+  const code=document.getElementById("code").value.trim();
+  const message=document.getElementById("message");
+
+  if(!code){
+    message.textContent="Please enter access code";
+    return;
+  }
+
+  message.textContent="Connecting...";
+
+  try{
+    const response=await fetch("/api/token/viewer",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({accessCode:code})
+    });
+
+    const data=await response.json();
+
+    if(!response.ok){
+      throw new Error(data.error || "Connection failed");
+    }
+
+    message.textContent="Access verified! LiveKit connection will be added next.";
+  }catch(error){
+    message.textContent=error.message;
+  }
+}
+</script>
+</body>
+</html>
+
