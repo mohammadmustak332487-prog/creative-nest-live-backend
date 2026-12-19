@@ -18,6 +18,7 @@ const {
   LIVEKIT_API_KEY,
   LIVEKIT_API_SECRET,
   HOST_PASSWORD,
+  HOST_NAME = "CreativeNest Host",
   VIEWER_ACCESS_CODE,
   ALLOWED_ORIGIN,
   PORT = 10000
@@ -33,9 +34,7 @@ const required = {
 };
 
 for (const [name, value] of Object.entries(required)) {
-  if (!value) {
-    throw new Error(`Missing environment variable: ${name}`);
-  }
+  if (!value) throw new Error(`Missing environment variable: ${name}`);
 }
 
 if (!LIVEKIT_URL.startsWith("wss://")) {
@@ -59,12 +58,10 @@ app.use(cors({
   allowedHeaders: ["Content-Type", "x-host-password"]
 }));
 
-const limiter = rateLimit({
+app.use("/api", rateLimit({
   windowMs: 60 * 1000,
   limit: 20
-});
-
-app.use("/api", limiter);
+}));
 
 function secureEqual(a, b) {
   const first = Buffer.from(String(a));
@@ -86,7 +83,6 @@ function hostOnly(req, res, next) {
   next();
 }
 
-// CHECK HOST PRESENCE
 async function isHostPresent() {
   try {
     const rooms = await roomService.listRooms([ROOM_NAME]);
@@ -98,16 +94,16 @@ async function isHostPresent() {
     const participants =
       await roomService.listParticipants(ROOM_NAME);
 
-    return participants.some(participant =>
-      participant.identity.startsWith("host-")
+    return participants.some(p =>
+      p.identity.startsWith("host-")
     );
-
   } catch (error) {
-    console.error("Host presence check:", error.message);
+    console.error("Host presence:", error.message);
     return false;
   }
 }
 
+// HEALTH
 app.get("/health", (req, res) => {
   res.json({
     status: "online",
@@ -123,18 +119,12 @@ app.get("/api/live/status", async (req, res) => {
     res.json({
       success: true,
       hostPresent,
-      message: hostPresent
-        ? "Host is in the room"
-        : "Host is not in the room"
+      hostName: HOST_NAME
     });
-
   } catch (error) {
-    console.error("Live status error:", error.message);
-
     res.status(500).json({
       success: false,
-      hostPresent: false,
-      message: "Unable to check live status"
+      hostPresent: false
     });
   }
 });
@@ -144,7 +134,7 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
   try {
     const rooms = await roomService.listRooms([ROOM_NAME]);
 
-    if (!rooms.some(room => room.name === ROOM_NAME)) {
+    if (!rooms.some(r => r.name === ROOM_NAME)) {
       await roomService.createRoom({
         name: ROOM_NAME,
         maxParticipants: 100,
@@ -157,6 +147,7 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
       LIVEKIT_API_SECRET,
       {
         identity: `host-${randomUUID()}`,
+        name: HOST_NAME,
         ttl: "1h"
       }
     );
@@ -172,12 +163,12 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
     res.json({
       serverUrl: LIVEKIT_URL,
       roomName: ROOM_NAME,
+      hostName: HOST_NAME,
       token: await token.toJwt()
     });
 
   } catch (error) {
     console.error("Host token error:", error.message);
-
     res.status(500).json({
       error: "Could not start live session"
     });
@@ -187,7 +178,7 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
 // STUDENT TOKEN
 app.post("/api/token/viewer", async (req, res) => {
   try {
-    const { accessCode } = req.body || {};
+    const { accessCode, studentName } = req.body || {};
 
     if (!secureEqual(accessCode || "", VIEWER_ACCESS_CODE)) {
       return res.status(401).json({
@@ -195,7 +186,19 @@ app.post("/api/token/viewer", async (req, res) => {
       });
     }
 
-    // CHECK IF HOST IS LIVE
+    if (
+      typeof studentName !== "string" ||
+      studentName.trim().length < 2 ||
+      studentName.trim().length > 40 ||
+      /[\u0000-\u001F\u007F]/.test(studentName)
+    ) {
+      return res.status(400).json({
+        error: "Enter a valid name (2-40 characters)"
+      });
+    }
+
+    const cleanName = studentName.trim();
+
     const hostPresent = await isHostPresent();
 
     if (!hostPresent) {
@@ -210,6 +213,7 @@ app.post("/api/token/viewer", async (req, res) => {
       LIVEKIT_API_SECRET,
       {
         identity: `student-${randomUUID()}`,
+        name: cleanName,
         ttl: "1h"
       }
     );
@@ -225,24 +229,71 @@ app.post("/api/token/viewer", async (req, res) => {
     res.json({
       serverUrl: LIVEKIT_URL,
       roomName: ROOM_NAME,
+      studentName: cleanName,
+      hostName: HOST_NAME,
       token: await token.toJwt()
     });
 
   } catch (error) {
     console.error("Student token error:", error.message);
-
     res.status(500).json({
       error: "Could not create student token"
     });
   }
 });
 
+// HOST: GET CONNECTED STUDENTS
+app.get(
+  "/api/host/participants",
+  hostOnly,
+  async (req, res) => {
+    try {
+      const hostPresent = await isHostPresent();
+
+      if (!hostPresent) {
+        return res.json({
+          success: true,
+          hostName: HOST_NAME,
+          students: [],
+          total: 0
+        });
+      }
+
+      const participants =
+        await roomService.listParticipants(ROOM_NAME);
+
+      const students = participants
+        .filter(p => p.identity.startsWith("student-"))
+        .map(p => ({
+          name: p.name || "Unnamed Student",
+          identity: p.identity,
+          status: "Connected"
+        }));
+
+      res.json({
+        success: true,
+        hostName: HOST_NAME,
+        students,
+        total: students.length
+      });
+
+    } catch (error) {
+      console.error("Participants error:", error.message);
+
+      res.status(500).json({
+        success: false,
+        error: "Could not load participants"
+      });
+    }
+  }
+);
+
 // END LIVE
 app.post("/api/live/end", hostOnly, async (req, res) => {
   try {
     const rooms = await roomService.listRooms([ROOM_NAME]);
 
-    if (rooms.some(room => room.name === ROOM_NAME)) {
+    if (rooms.some(r => r.name === ROOM_NAME)) {
       await roomService.deleteRoom(ROOM_NAME);
     }
 
@@ -260,7 +311,5 @@ app.post("/api/live/end", hostOnly, async (req, res) => {
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(
-    `Creative Nest Live running on port ${PORT}`
-  );
+  console.log(`Creative Nest Live running on port ${PORT}`);
 });
