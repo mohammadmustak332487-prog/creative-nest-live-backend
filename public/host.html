@@ -1,1 +1,299 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CreativeNest Host Dashboard</title>
+
+<script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080f20;color:white;
+ font-family:Arial,sans-serif;padding:18px;
+}
+.container{max-width:850px;margin:auto}
+.header{
+ background:#172033;padding:20px;border-radius:15px;
+ border:1px solid #334155;text-align:center;
+}
+h1{color:#60a5fa;margin:5px}
+.card{
+ background:#172033;padding:20px;margin-top:18px;
+ border-radius:15px;border:1px solid #334155;
+}
+input,button{
+ width:100%;padding:14px;margin-top:12px;
+ border:0;border-radius:9px;font-size:15px;
+}
+input{background:#263449;color:white}
+button{background:#2563eb;color:white;font-weight:bold}
+button:disabled{opacity:.5}
+.end{background:#dc2626}
+.status{color:#22c55e;font-weight:bold}
+.video{
+ width:100%;max-height:420px;background:#000;
+ border-radius:12px;margin-top:12px;
+}
+.participant{
+ background:#263449;padding:13px;
+ border-radius:9px;margin-top:10px;
+ display:flex;justify-content:space-between;
+ gap:10px;
+}
+.small{color:#94a3b8;font-size:13px}
+.hidden{display:none}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<div class="header">
+ <h1>CREATIVE NEST</h1>
+ <h2>HOST DASHBOARD</h2>
+ <p class="small">Live Streaming Control Panel</p>
+</div>
+
+<div class="card" id="login">
+ <h3>Host Login</h3>
+ <input id="password" type="password"
+ placeholder="Enter Host Password">
+ <button onclick="startLive()">START LIVE CLASS</button>
+ <p id="message"></p>
+</div>
+
+<div class="card hidden" id="dashboard">
+
+ <h2>Welcome, <span id="hostName">Host</span></h2>
+ <p class="status" id="liveStatus">CONNECTING...</p>
+
+ <button onclick="toggleCamera()">Camera ON/OFF</button>
+ <button onclick="toggleMic()">Microphone ON/OFF</button>
+
+ <h3>Host Camera</h3>
+ <video id="hostVideo" class="video"
+ autoplay playsinline muted></video>
+
+ <div class="card">
+  <h3>Live Participants</h3>
+  <h1 id="total">0</h1>
+  <p class="small">Total Connected Students</p>
+  <div id="students">
+   No students connected yet.
+  </div>
+ </div>
+
+ <button class="end" onclick="endLive()">
+ END LIVE CLASS
+ </button>
+</div>
+
+</div>
+
+<script>
+let room = null;
+let hostPassword = "";
+let pollTimer = null;
+
+const API = "";
+const LK = window.LivekitClient;
+
+function message(text){
+ document.getElementById("message").textContent=text;
+}
+
+async function startLive(){
+
+ if(!LK){
+  message("LiveKit library failed to load. Check internet.");
+  return;
+ }
+
+ hostPassword =
+ document.getElementById("password").value.trim();
+
+ if(!hostPassword){
+  message("Enter Host Password");
+  return;
+ }
+
+ message("Starting live class...");
+
+ try{
+
+  const response = await fetch(API+"/api/token/host",{
+   method:"POST",
+   headers:{
+    "Content-Type":"application/json",
+    "x-host-password":hostPassword
+   },
+   body:JSON.stringify({})
+  });
+
+  const data = await response.json();
+
+  if(!response.ok){
+   throw new Error(data.error || "Host login failed");
+  }
+
+  room = new LK.Room({
+   adaptiveStream:true,
+   dynacast:true
+  });
+
+  await room.connect(data.serverUrl,data.token);
+
+  document.getElementById("hostName").textContent =
+   data.hostName || "CreativeNest Host";
+
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("dashboard").classList.remove("hidden");
+
+  document.getElementById("liveStatus").textContent="● LIVE";
+
+  room.on(LK.RoomEvent.ParticipantConnected,updateStudents);
+  room.on(LK.RoomEvent.ParticipantDisconnected,updateStudents);
+
+  await room.localParticipant.setCameraEnabled(true);
+  await room.localParticipant.setMicrophoneEnabled(true);
+
+  showHostCamera();
+  updateStudents();
+
+  pollTimer=setInterval(updateStudents,5000);
+
+ }catch(error){
+  message(error.message);
+  if(room){
+   await room.disconnect().catch(()=>{});
+   room=null;
+  }
+ }
+}
+
+function showHostCamera(){
+ const video=document.getElementById("hostVideo");
+
+ const publication =
+ room?.localParticipant.getTrackPublication(
+  LK.Track.Source.Camera
+ );
+
+ if(publication?.track){
+  publication.track.attach(video);
+ }
+}
+
+async function toggleCamera(){
+ if(!room)return;
+
+ const enabled =
+ !room.localParticipant.isCameraEnabled;
+
+ await room.localParticipant.setCameraEnabled(enabled);
+
+ if(enabled) showHostCamera();
+ else document.getElementById("hostVideo").srcObject=null;
+}
+
+async function toggleMic(){
+ if(!room)return;
+
+ const enabled =
+ !room.localParticipant.isMicrophoneEnabled;
+
+ await room.localParticipant.setMicrophoneEnabled(enabled);
+}
+
+async function updateStudents(){
+
+ if(!hostPassword)return;
+
+ try{
+
+  const response=await fetch(API+"/api/host/participants",{
+   headers:{
+    "x-host-password":hostPassword
+   }
+  });
+
+  const data=await response.json();
+
+  if(!response.ok)throw new Error(data.error || "Unable to load students");
+
+  document.getElementById("hostName").textContent =
+   data.hostName || "Host";
+
+  document.getElementById("total").textContent =
+   data.total;
+
+  const box=document.getElementById("students");
+
+  if(!data.students.length){
+   box.textContent="No students connected yet.";
+   return;
+  }
+
+  box.innerHTML="";
+
+  data.students.forEach(student=>{
+
+   const item=document.createElement("div");
+   item.className="participant";
+
+   const name=document.createElement("strong");
+   name.textContent=student.name;
+
+   const status=document.createElement("span");
+   status.className="status";
+   status.textContent="● Connected";
+
+   item.append(name,status);
+   box.appendChild(item);
+  });
+
+ }catch(error){
+  console.error(error);
+ }
+}
+
+async function endLive(){
+
+ if(!confirm("Are you sure you want to end live class?"))return;
+
+ try{
+
+  const response=await fetch(API+"/api/live/end",{
+   method:"POST",
+   headers:{
+    "x-host-password":hostPassword
+   }
+  });
+
+  const data=await response.json();
+
+  if(!response.ok)throw new Error(data.error || "Could not end live");
+
+  if(pollTimer)clearInterval(pollTimer);
+
+  if(room)await room.disconnect();
+
+  room=null;
+
+  document.getElementById("dashboard").classList.add("hidden");
+  document.getElementById("login").classList.remove("hidden");
+
+  document.getElementById("password").value="";
+  message("Live class ended successfully.");
+
+ }catch(error){
+  alert(error.message);
+ }
+}
+</script>
+</body>
+</html>
+
