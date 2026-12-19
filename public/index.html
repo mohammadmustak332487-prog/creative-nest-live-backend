@@ -213,6 +213,46 @@ async function leaveLive(){
  }
  location.reload();
 }
+ room.on(LivekitClient.RoomEvent.DataReceived, (payload, participant) => {
+  try {
+    const msg = JSON.parse(new TextDecoder().decode(payload));
+    showChatMessage(msg.name || participant?.identity || "Host", msg.text);
+  } catch(e) {}
+});
+
+function showChatMessage(name, text) {
+  const box = document.getElementById("chatMessages");
+  if (!box) return;
+  const div = document.createElement("div");
+  div.textContent = name + ": " + text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendChat() {
+  const input = document.getElementById("chatInput");
+  const text = input.value.trim();
+  if (!text || !room) return;
+
+  await room.localParticipant.publishData(
+    new TextEncoder().encode(JSON.stringify({
+      name: document.getElementById("studentName")?.value || "Viewer",
+      text
+    })),
+    { reliable: true }
+  );
+
+  showChatMessage("You", text);
+  input.value = "";
+}
 </script>
+ <div style="background:#111827;padding:12px;border-radius:12px;color:white">
+  <h3>💬 Live Chat</h3>
+  <div id="chatMessages" style="height:130px;overflow:auto;background:#080d1b;padding:8px;border-radius:8px"></div>
+  <div style="display:flex;gap:6px">
+    <input id="chatInput" placeholder="Write message..." style="flex:1;min-width:0;padding:10px">
+    <button onclick="sendChat()">Send</button>
+  </div>
+ </div>
 </body>
 </html>
