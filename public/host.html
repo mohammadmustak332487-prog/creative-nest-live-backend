@@ -231,6 +231,39 @@ async function endLive(){
  document.getElementById("login").style.display="flex";
  document.getElementById("password").value="";
 }
+room.on(LivekitClient.RoomEvent.DataReceived, (payload, participant) => {
+  try {
+    const msg = JSON.parse(new TextDecoder().decode(payload));
+    showChatMessage(msg.name || participant?.identity || "Viewer", msg.text);
+  } catch(e) {}
+});
+
+function showChatMessage(name, text) {
+  const box = document.getElementById("chatMessages");
+  const div = document.createElement("div");
+  div.textContent = name + ": " + text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendChat() {
+  const input = document.getElementById("chatInput");
+  const text = input.value.trim();
+  if (!text || !room) return;
+
+  const msg = {
+    name: "Host",
+    text: text
+  };
+
+  await room.localParticipant.publishData(
+    new TextEncoder().encode(JSON.stringify(msg)),
+    { reliable: true }
+  );
+
+  showChatMessage("Host", text);
+  input.value = "";
+                                                    }
 </script>
 </body>
 </html>
