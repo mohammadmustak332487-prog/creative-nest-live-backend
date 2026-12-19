@@ -85,6 +85,16 @@ input{width:100%;padding:13px;background:#202b42;border:1px solid #40506d;border
    <div id="viewers">No viewers connected</div>
   </div>
  </aside>
+ <div class="section">
+  <h3>💬 Live Chat</h3>
+  <div id="chatMessages" style="height:150px;overflow:auto;background:#080d1b;padding:8px;border-radius:8px">
+    Chat loading...
+  </div>
+  <div style="display:flex;gap:5px">
+    <input id="chatInput" placeholder="Write a message..." style="margin:5px 0">
+    <button class="primary" onclick="sendChat()">Send</button>
+  </div>
+ </div>
 </main>
 
 <script>
