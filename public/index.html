@@ -4,288 +4,215 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Creative Nest Live</title>
+<title>CreativeNest Student Live</title>
+
+<script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
 
 <style>
-* {
-  box-sizing: border-box;
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090d18;color:white;
+ font-family:Arial,sans-serif;padding:20px;
 }
-lbody {
-  margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: #080f20;
-  color: white;
-  font-family: Arial, sans-serif;
+.container{max-width:850px;margin:auto}
+h1{text-align:center;color:#8b9cff}
+.panel{
+ background:#151d30;padding:20px;
+ border-radius:16px;margin:15px 0;
 }
-
-.card {
-  width: 100%;
-  max-width: 430px;
-  background: #172033;
-  padding: 28px;
-  border-radius: 20px;
-  text-align: center;
-  border: 1px solid #334155;
-  box-shadow: 0 15px 50px #0008;
+input,button{
+ width:100%;padding:14px;margin:8px 0;
+ border:0;border-radius:9px;font-size:16px;
 }
-
-.logo {
-  font-size: 28px;
-  font-weight: bold;
-  color: #60a5fa;
-  margin-bottom: 8px;
+button{background:#6578ff;color:white;font-weight:bold}
+button:disabled{opacity:.5}
+.videos{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+ gap:15px;
 }
-
-.subtitle {
-  color: #94a3b8;
-  margin-bottom: 25px;
+.video-box{
+ background:#202b42;border-radius:12px;
+ padding:10px;min-height:180px;
 }
-
-.host-box {
-  background: #0b1427;
-  padding: 15px;
-  border-radius: 12px;
-  margin: 20px 0;
-  border: 1px solid #334155;
-}
-
-.host-label {
-  font-size: 12px;
-  color: #94a3b8;
-  margin-bottom: 7px;
-}
-
-.host-name {
-  font-size: 19px;
-  font-weight: bold;
-  color: #60a5fa;
-}
-
-input, button {
-  width: 100%;
-  padding: 15px;
-  margin-top: 13px;
-  border: 0;
-  border-radius: 9px;
-  font-size: 16px;
-}
-
-input {
-  background: #263449;
-  color: white;
-  outline: none;
-  border: 1px solid #475569;
-}
-
-input::placeholder {
-  color: #94a3b8;
-}
-
-button {
-  background: #2563eb;
-  color: white;
-  font-weight: bold;
-  cursor: pointer;
-}
-
-button:disabled {
-  opacity: .6;
-  cursor: wait;
-}
-
-#message {
-  color: #93c5fd;
-  font-size: 14px;
-  margin-top: 18px;
-}
-
-.success {
-  display: none;
-  background: #0b1427;
-  border: 1px solid #16a34a;
-  border-radius: 12px;
-  padding: 18px;
-  margin-top: 20px;
-  text-align: left;
-}
-
-.success p {
-  margin: 10px 0;
-}
-
-.footer {
-  color: #64748b;
-  font-size: 12px;
-  margin-top: 25px;
-}
+video{width:100%;border-radius:10px;background:#000}
+audio{display:none}
+.status{color:#8dffb0;text-align:center}
+#message{color:#ffcf75}
 </style>
 </head>
 
 <body>
+<div class="container">
+<h1>CreativeNest Live</h1>
 
-<div class="card">
+<div class="panel" id="login">
+<h2>Join Live Session</h2>
+<input id="studentName" placeholder="Enter your full name">
+<input id="accessCode" placeholder="Enter access code">
+<button id="joinBtn" onclick="joinLive()">Join Live</button>
+<p id="message"></p>
+</div>
 
-  <div class="logo">CREATIVE NEST</div>
-  <h2>LIVE STREAMING</h2>
+<div class="panel" id="livePanel" style="display:none">
+<h2 class="status">● Connected to Live</h2>
+<p id="hostInfo">Host: Connecting...</p>
 
-  <p class="subtitle">
-    Welcome! Join your live class.
-  </p>
+<div class="videos" id="videos">
+<div class="video-box">
+<h3>Student Camera</h3>
+<div id="myVideo"></div>
+</div>
+<div class="video-box">
+<h3>Host / Other Participants</h3>
+<div id="remoteVideos"></div>
+</div>
+</div>
 
-  <div class="host-box">
-    <div class="host-label">YOUR LIVE HOST</div>
-    <div class="host-name" id="hostName">
-      Checking host...
-    </div>
-    <div id="liveStatus" class="host-label">
-      Checking live status...
-    </div>
-  </div>
-
-  <div id="loginArea">
-
-    <input
-      id="studentName"
-      type="text"
-      maxlength="40"
-      placeholder="Enter your full name"
-      autocomplete="name"
-    >
-
-    <input
-      id="code"
-      type="password"
-      placeholder="Enter Streaming Access Code"
-    >
-
-    <button id="joinButton" onclick="joinLive()">
-      JOIN LIVE STREAMING
-    </button>
-
-  </div>
-
-  <div class="success" id="successBox">
-    <h3 style="color:#22c55e">
-      Access Verified!
-    </h3>
-
-    <p>Student: <strong id="shownStudent"></strong></p>
-    <p>Host: <strong id="shownHost"></strong></p>
-
-    <p style="color:#93c5fd">
-      Your identity has been verified.
-    </p>
-  </div>
-
-  <p id="message"></p>
-
-  <div class="footer">
-    © Creative Nest Live
-  </div>
-
+<button onclick="toggleCamera()">Turn Camera On/Off</button>
+<button onclick="toggleMic()">Turn Mic On/Off</button>
+<button onclick="leaveLive()" style="background:#d94747">Leave Live</button>
+</div>
 </div>
 
 <script>
+let room;
+let cameraOn=true;
+let micOn=true;
 
-async function checkLiveStatus() {
-  const hostName = document.getElementById("hostName");
-  const liveStatus = document.getElementById("liveStatus");
+const videoBox=document.getElementById("myVideo");
+const remoteBox=document.getElementById("remoteVideos");
 
-  try {
-    const response = await fetch("/api/live/status");
-    const data = await response.json();
-
-    hostName.textContent = data.hostName || "CreativeNest Host";
-
-    if (data.hostPresent) {
-      liveStatus.textContent = "● HOST IS LIVE";
-      liveStatus.style.color = "#22c55e";
-    } else {
-      liveStatus.textContent = "Host is currently offline";
-      liveStatus.style.color = "#fbbf24";
-    }
-
-  } catch (error) {
-    hostName.textContent = "Unavailable";
-    liveStatus.textContent = "Unable to check live status";
-  }
+function addTrack(track, publication, participant){
+ const element=track.attach();
+ if(track.kind==="video"){
+   element.autoplay=true;
+   element.playsInline=true;
+   if(participant.isLocal){
+     videoBox.appendChild(element);
+   }else{
+     let box=document.getElementById("p-"+participant.identity);
+     if(!box){
+       box=document.createElement("div");
+       box.id="p-"+participant.identity;
+       box.className="video-box";
+       box.innerHTML="<h3></h3>";
+       box.querySelector("h3").textContent=participant.name || "Participant";
+       remoteBox.appendChild(box);
+     }
+     box.appendChild(element);
+   }
+ }else if(track.kind==="audio"){
+   element.autoplay=true;
+   document.body.appendChild(element);
+ }
 }
 
-async function joinLive() {
-
-  const nameInput = document.getElementById("studentName");
-  const codeInput = document.getElementById("code");
-  const message = document.getElementById("message");
-  const button = document.getElementById("joinButton");
-
-  const studentName = nameInput.value.trim();
-  const accessCode = codeInput.value.trim();
-
-  if (studentName.length < 2) {
-    message.textContent = "Please enter your full name.";
-    return;
-  }
-
-  if (!accessCode) {
-    message.textContent = "Please enter access code.";
-    return;
-  }
-
-  button.disabled = true;
-  message.textContent = "Verifying your access...";
-
-  try {
-
-    const response = await fetch("/api/token/viewer", {
-      method: "POST",
-
-      headers: {
-        "Content-Type": "application/json"
-      },
-
-      body: JSON.stringify({
-        studentName: studentName,
-        accessCode: accessCode
-      })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Connection failed");
-    }
-
-    document.getElementById("shownStudent").textContent =
-      data.studentName || studentName;
-
-    document.getElementById("shownHost").textContent =
-      data.hostName || "CreativeNest Host";
-
-    document.getElementById("hostName").textContent =
-      data.hostName || "CreativeNest Host";
-
-    document.getElementById("loginArea").style.display = "none";
-
-    document.getElementById("successBox").style.display = "block";
-
-    message.textContent = "Identity verified successfully!";
-
-  } catch (error) {
-
-    message.textContent = error.message;
-    button.disabled = false;
-
-  }
+function removeParticipant(participant){
+ const box=document.getElementById("p-"+participant.identity);
+ if(box) box.remove();
 }
 
-checkLiveStatus();
+async function joinLive(){
+ const name=document.getElementById("studentName").value.trim();
+ const code=document.getElementById("accessCode").value.trim();
+ const msg=document.getElementById("message");
+ const btn=document.getElementById("joinBtn");
 
-setInterval(checkLiveStatus, 10000);
+ if(!name || !code){
+   msg.textContent="Enter your name and access code.";
+   return;
+ }
 
+ btn.disabled=true;
+ msg.textContent="Connecting...";
+
+ try{
+   const response=await fetch("/api/token/viewer",{
+     method:"POST",
+     headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({
+       studentName:name,
+       accessCode:code
+     })
+   });
+
+   const data=await response.json();
+
+   if(!response.ok) throw new Error(data.error || data.message || "Access denied");
+
+   room=new LivekitClient.Room({
+     adaptiveStream:true,
+     dynacast:true
+   });
+
+   room.on(LivekitClient.RoomEvent.TrackSubscribed,
+     (track,publication,participant)=>{
+       addTrack(track,publication,participant);
+     });
+
+   room.on(LivekitClient.RoomEvent.TrackUnsubscribed,
+     (track,publication,participant)=>{
+       track.detach().forEach(el=>el.remove());
+     });
+
+   room.on(LivekitClient.RoomEvent.ParticipantDisconnected,
+     participant=>removeParticipant(participant));
+
+   room.on(LivekitClient.RoomEvent.ParticipantConnected,
+     participant=>{
+       const box=document.createElement("div");
+       box.id="p-"+participant.identity;
+       box.className="video-box";
+       box.innerHTML="<h3></h3>";
+       box.querySelector("h3").textContent=participant.name || "Participant";
+       remoteBox.appendChild(box);
+     });
+
+   await room.connect(data.serverUrl,data.token);
+
+   document.getElementById("login").style.display="none";
+   document.getElementById("livePanel").style.display="block";
+   document.getElementById("hostInfo").textContent=
+     "Host: "+(data.hostName || "CreativeNest Host");
+
+   await room.localParticipant.setCameraEnabled(true);
+   await room.localParticipant.setMicrophoneEnabled(true);
+
+   room.localParticipant.videoTrackPublications.forEach(pub=>{
+     if(pub.track) addTrack(pub.track,pub,room.localParticipant);
+   });
+
+   room.remoteParticipants.forEach(participant=>{
+     participant.trackPublications.forEach(pub=>{
+       if(pub.track) addTrack(pub.track,pub,participant);
+     });
+   });
+
+ }catch(error){
+   msg.textContent=error.message;
+   btn.disabled=false;
+ }
+}
+
+async function toggleCamera(){
+ if(!room)return;
+ cameraOn=!cameraOn;
+ await room.localParticipant.setCameraEnabled(cameraOn);
+}
+
+async function toggleMic(){
+ if(!room)return;
+ micOn=!micOn;
+ await room.localParticipant.setMicrophoneEnabled(micOn);
+}
+
+async function leaveLive(){
+ if(room){
+   await room.disconnect();
+   room=null;
+ }
+ location.reload();
+}
 </script>
-
 </body>
 </html>
