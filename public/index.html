@@ -1,1 +1,225 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CreativeNest Live</title>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#07111f;color:white;font-family:Arial}
+header{padding:16px;background:#111f35}
+h2{color:#60d8ff;margin:0}
+main{padding:12px;max-width:1100px;margin:auto}
+.card{background:#14243c;padding:15px;border-radius:14px;margin-bottom:12px}
+input,button{padding:12px;border:0;border-radius:8px;margin:5px}
+input{background:#263750;color:white;width:100%}
+button{background:#2563eb;color:white;cursor:pointer}
+.red{background:#dc2626}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+video{width:100%;border-radius:10px;background:black}
+#chat{height:230px;overflow:auto;background:#07111f;padding:10px}
+.msg{background:#263750;padding:8px;margin:5px;border-radius:7px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h2>CreativeNest Live Class</h2></header>
+<main>
+
+<div class="card" id="login">
+<h3>Join Live Class</h3>
+<input id="name" placeholder="Enter your name">
+<input id="code" placeholder="Access Code">
+<button id="joinBtn" onclick="requestJoin()">Request to Join</button>
+<p id="status">Waiting for connection...</p>
+</div>
+
+<div id="classroom" style="display:none">
+<div class="grid">
+<div class="card">
+<h3>Live Video Conference</h3>
+<div id="videos" class="videos"></div>
+<button onclick="toggleMic()">🎤 Mic</button>
+<button onclick="toggleCamera()">📷 Camera</button>
+<button onclick="flipCamera()">🔄 Flip Camera</button>
+<button class="red" onclick="leaveLive()">Leave</button>
+</div>
+
+<div class="card">
+<h3>Live Chat</h3>
+<div id="chat"></div>
+<input id="message" placeholder="Write message..." onkeydown="if(event.key==='Enter')sendMessage()">
+<button onclick="sendMessage()">Send</button>
+</div>
+</div>
+</div>
+</main>
+
+<script>
+let room=null,poll=null,myName="";
+let mic=true,camera=true,facing="user";
+
+async function requestJoin(){
+ myName=document.getElementById("name").value.trim();
+ let code=document.getElementById("code").value.trim();
+ let status=document.getElementById("status");
+
+ if(!myName||!code){
+  status.textContent="Enter name and access code";
+  return;
+ }
+
+ document.getElementById("joinBtn").disabled=true;
+ status.textContent="Sending request...";
+
+ try{
+  let r=await fetch("/api/viewer/request",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({studentName:myName,accessCode:code})
+  });
+  let d=await r.json();
+  if(!r.ok)throw Error(d.error||"Request failed");
+
+  status.textContent="Waiting for Host approval...";
+  poll=setInterval(()=>checkApproval(d.requestId),2500);
+ }catch(e){
+  status.textContent=e.message;
+  document.getElementById("joinBtn").disabled=false;
+ }
+}
+
+async function checkApproval(id){
+ try{
+  let r=await fetch("/api/viewer/request/"+encodeURIComponent(id));
+  let d=await r.json();
+  if(!r.ok)throw Error(d.error||"Approval failed");
+
+  if(d.status==="rejected"){
+   clearInterval(poll);
+   document.getElementById("status").textContent="Host rejected your request";
+   document.getElementById("joinBtn").disabled=false;
+  }
+
+  if(d.status==="approved"){
+   clearInterval(poll);
+   document.getElementById("status").textContent="Approved! Connecting...";
+   await connectLive(d);
+  }
+ }catch(e){
+  clearInterval(poll);
+  document.getElementById("status").textContent=e.message;
+  document.getElementById("joinBtn").disabled=false;
+ }
+}
+
+async function connectLive(d){
+ try{
+  room=new LivekitClient.Room();
+
+  room.on(LivekitClient.RoomEvent.TrackSubscribed,(track,pub,person)=>{
+   addVideo(track,person.identity);
+  });
+
+  room.on(LivekitClient.RoomEvent.TrackUnsubscribed,track=>{
+   track.detach().forEach(e=>e.remove());
+  });
+
+  room.on(LivekitClient.RoomEvent.DataReceived,payload=>{
+   try{
+    let m=JSON.parse(new TextDecoder().decode(payload));
+    if(m.type==="chat")showMessage(m.name,m.text);
+   }catch(e){}
+  });
+
+  await room.connect(d.serverUrl,d.token);
+  await room.localParticipant.setCameraEnabled(true);
+  await room.localParticipant.setMicrophoneEnabled(true);
+
+  document.getElementById("login").style.display="none";
+  document.getElementById("classroom").style.display="block";
+
+  room.remoteParticipants.forEach(p=>{
+   p.trackPublications.forEach(pub=>{
+    if(pub.track)addVideo(pub.track,p.identity);
+   });
+  });
+
+  room.localParticipant.videoTrackPublications.forEach(pub=>{
+   if(pub.track)addVideo(pub.track,"You");
+  });
+
+ }catch(e){
+  document.getElementById("status").textContent=e.message;
+  document.getElementById("joinBtn").disabled=false;
+ }
+}
+
+function addVideo(track,name){
+ let box=document.createElement("div");
+ box.append(track.attach());
+ let label=document.createElement("p");
+ label.textContent=name;
+ box.append(label);
+ document.getElementById("videos").append(box);
+}
+
+async function toggleMic(){
+ mic=!mic;
+ await room.localParticipant.setMicrophoneEnabled(mic);
+}
+
+async function toggleCamera(){
+ camera=!camera;
+ await room.localParticipant.setCameraEnabled(camera);
+}
+
+async function flipCamera(){
+ facing=facing==="user"?"environment":"user";
+ let tracks=await LivekitClient.createLocalTracks({
+  audio:false,video:{facingMode:facing}
+ });
+ let track=tracks.find(t=>t.kind==="video");
+ await room.localParticipant.publishTrack(track);
+ await room.localParticipant.setCameraEnabled(true);
+ camera=true;
+}
+
+async function sendMessage(){
+ let input=document.getElementById("message");
+ let text=input.value.trim();
+ if(!text||!room)return;
+
+ await room.localParticipant.publishData(
+  new TextEncoder().encode(JSON.stringify({
+   type:"chat",name:myName,text
+  })),{reliable:true}
+ );
+ input.value="";
+}
+
+function showMessage(name,text){
+ let d=document.createElement("div");
+ d.className="msg";
+ let b=document.createElement("b");
+ b.textContent=name+": ";
+ let s=document.createElement("span");
+ s.textContent=text;
+ d.append(b,s);
+ let chat=document.getElementById("chat");
+ chat.append(d);
+ chat.scrollTop=chat.scrollHeight;
+}
+
+async function leaveLive(){
+ clearInterval(poll);
+ if(room)await room.disconnect();
+ location.reload();
+}
+</script>
+</body>
+</html>
+
