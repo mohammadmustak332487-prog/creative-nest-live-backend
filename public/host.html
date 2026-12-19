@@ -3,449 +3,223 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CreativeNest | Host Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CreativeNest Host Studio</title>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-
 <style>
 *{box-sizing:border-box}
-body{
- margin:0;
- background:#080b18;
- color:#fff;
- font-family:Arial,sans-serif;
- padding:18px;
-}
-.container{max-width:1100px;margin:auto}
-.header{
- display:flex;justify-content:space-between;
- align-items:center;flex-wrap:wrap;gap:15px;
- padding:22px;
- border:1px solid #293452;
- border-radius:18px;
- background:linear-gradient(120deg,#17213b,#17152f);
-}
-.logo{font-size:25px;font-weight:900;color:#a5b4fc}
-.tagline{color:#94a3b8;font-size:12px;margin-top:5px}
-.live-badge{
- background:#123c32;color:#6dffbf;
- padding:9px 15px;border-radius:30px;
- font-size:12px;font-weight:bold;
-}
-h1,h2,h3,p{margin-top:0}
-h2{font-size:23px}
-.card{
- background:#121a2d;
- border:1px solid #26334e;
- border-radius:18px;
- padding:20px;
- margin-top:18px;
-}
-.login-card{
- max-width:430px;margin:50px auto;
- background:linear-gradient(145deg,#17213a,#101426);
-}
-input{
- width:100%;padding:15px;
- border:1px solid #34415f;
- border-radius:10px;
- background:#080f20;color:white;
- font-size:15px;margin:10px 0;
-}
-button{
- border:0;border-radius:10px;
- padding:14px 17px;
- color:white;background:#6258ed;
- font-size:14px;font-weight:bold;
- cursor:pointer;
-}
+body{margin:0;background:#080d1b;color:#fff;font-family:Arial;overflow:hidden}
+header{height:58px;padding:12px 18px;background:#111a30;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #273451}
+.logo{font-size:20px;font-weight:bold;color:#a78bfa}
+.status{color:#4ade80;font-size:13px}
+main{height:calc(100dvh - 58px);padding:12px;display:grid;grid-template-columns:1fr 290px;gap:12px}
+.left{min-width:0;display:grid;grid-template-rows:1fr auto;gap:10px}
+.videoBox{background:#111827;border:1px solid #293550;border-radius:14px;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:0}
+#videoArea{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+#videoArea video{width:100%;height:100%;object-fit:contain}
+.overlay{position:absolute;top:12px;left:12px;background:#dc2626;padding:7px 12px;border-radius:7px;font-size:12px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{border:0;border-radius:9px;padding:12px 15px;background:#293550;color:white;font-weight:bold;cursor:pointer}
+button.primary{background:#7c3aed}
+button.danger{background:#dc2626}
 button:disabled{opacity:.5}
-.primary{width:100%;background:linear-gradient(90deg,#6258ed,#3584f5)}
-.danger{background:#dc3656}
-.controls{
- display:grid;
- grid-template-columns:repeat(3,1fr);
- gap:12px;
-}
-.control{
- background:#202b44;
- border:1px solid #34415f;
- padding:15px;border-radius:12px;
- text-align:center;
-}
-.control button{width:100%;margin-top:10px}
-.stats{
- display:grid;
- grid-template-columns:repeat(3,1fr);
- gap:13px;margin-top:18px;
-}
-.stat{
- padding:18px;
- background:linear-gradient(145deg,#202d4a,#171d36);
- border:1px solid #33415e;
- border-radius:15px;
-}
-.stat small{color:#9caac7}
-.stat h1{font-size:30px;margin:12px 0 0;color:#a5b4fc}
-.video-grid{
- display:grid;
- grid-template-columns:repeat(auto-fit,minmax(250px,1fr));
- gap:15px;
-}
-.video-tile{
- background:#080f20;
- border:1px solid #303e5e;
- padding:12px;border-radius:14px;
- min-height:190px;
-}
-.video-tile video{
- width:100%;border-radius:10px;
- background:#000;max-height:300px;
-}
-.video-tile h3{font-size:14px;color:#c7d2fe}
-.participant{
- display:flex;align-items:center;
- justify-content:space-between;
- gap:10px;
- padding:14px;
- margin-top:10px;
- background:#202b44;
- border-radius:11px;
-}
-.status{color:#68f5b0;font-size:12px}
-.muted{color:#93a4c3;font-size:13px}
-.hidden{display:none!important}
-.footer{
- text-align:center;color:#64748b;
- padding:25px;font-size:12px;
-}
-@media(max-width:600px){
- body{padding:10px}
- .controls{grid-template-columns:1fr}
- .stats{grid-template-columns:1fr}
- .header{padding:16px}
+.side{background:#111827;border:1px solid #293550;border-radius:14px;padding:12px;overflow:auto;min-height:0}
+h3{margin:5px 0 12px;font-size:16px}
+.section{margin-bottom:16px}
+.item{background:#202b42;padding:10px;border-radius:9px;margin:7px 0;font-size:13px}
+.item button{padding:7px 9px;margin:5px 3px 0 0;font-size:12px}
+input{width:100%;padding:13px;background:#202b42;border:1px solid #40506d;border-radius:9px;color:white;margin:8px 0}
+#login{position:fixed;inset:0;background:#080d1b;display:flex;align-items:center;justify-content:center;z-index:5}
+.loginCard{width:min(90%,360px);background:#151f35;padding:25px;border-radius:16px;border:1px solid #354363}
+.loginCard h2{color:#a78bfa}
+#message{font-size:12px;color:#fbbf24;margin-top:8px}
+@media(max-width:650px){
+ header{height:50px;padding:10px}
+ main{height:calc(100dvh - 50px);padding:7px;grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 34%;gap:7px}
+ .left{grid-template-rows:minmax(0,1fr) auto;gap:7px}
+ .side{padding:9px}
+ button{padding:10px;font-size:12px}
+ .controls{gap:5px}
+ h3{font-size:14px;margin-bottom:7px}
 }
 </style>
 </head>
-
 <body>
-<div class="container">
 
-<header class="header">
- <div>
-  <div class="logo">✦ CreativeNest</div>
-  <div class="tagline">PREMIUM LIVE STREAMING STUDIO</div>
- </div>
- <div class="live-badge" id="topStatus">● OFFLINE</div>
+<header>
+ <div class="logo">CreativeNest</div>
+ <div class="status" id="status">● OFFLINE</div>
 </header>
 
-<section class="card login-card" id="login">
- <h2>Welcome, Host</h2>
- <p class="muted">Sign in to your live broadcasting studio.</p>
- <input id="password" type="password" placeholder="Enter Host Password">
- <button class="primary" id="startBtn" onclick="startLive()">START LIVE CLASS →</button>
- <p id="message" class="muted"></p>
-</section>
-
-<main id="dashboard" class="hidden">
-
- <section class="card">
-  <p class="muted">YOUR BROADCASTING STUDIO</p>
-  <h2>Welcome, <span id="hostName">Host</span></h2>
-  <p class="status" id="liveStatus">● CONNECTING</p>
-
-  <div class="stats">
-   <div class="stat">
-    <small>Connected Students</small>
-    <h1 id="total">0</h1>
-   </div>
-   <div class="stat">
-    <small>Broadcast Status</small>
-    <h1 style="font-size:21px;color:#68f5b0">LIVE</h1>
-   </div>
-   <div class="stat">
-    <small>Room</small>
-    <h1 style="font-size:17px">ACTIVE</h1>
-   </div>
-  </div>
- </section>
-
- <section class="card">
-  <h2>Studio Controls</h2>
-  <div class="controls">
-   <div class="control">
-    <div>📹 Camera</div>
-    <button id="cameraBtn" onclick="toggleCamera()">TURN OFF</button>
-   </div>
-   <div class="control">
-    <div>🎙 Microphone</div>
-    <button id="micBtn" onclick="toggleMic()">MUTE MIC</button>
-   </div>
-   <div class="control">
-    <div>🔴 Broadcast</div>
-    <button class="danger" onclick="endLive()">END LIVE</button>
-   </div>
-  </div>
- </section>
-
- <section class="card">
-  <h2>Live Video Studio</h2>
-  <p class="muted">Host and connected participants</p>
-  <div class="video-grid" id="videoGrid">
-   <div class="video-tile">
-    <h3>Your Camera</h3>
-    <video id="hostVideo" autoplay playsinline muted></video>
-   </div>
-  </div>
- </section>
-
- <section class="card">
-  <h2>Student Management</h2>
-  <p class="muted">Currently connected participants</p>
-  <div id="students">Waiting for students...</div>
- </section>
-
-</main>
-
-<div class="footer">CREATIVENEST • LIVE BROADCASTING PLATFORM</div>
+<div id="login">
+ <div class="loginCard">
+  <h2>Host Studio</h2>
+  <p>Enter your Host Password</p>
+  <input id="password" type="password" placeholder="Host Password">
+  <button class="primary" style="width:100%" onclick="startLive()">START LIVE</button>
+  <div id="message"></div>
+ </div>
 </div>
 
+<main>
+ <div class="left">
+  <div class="videoBox">
+   <div class="overlay" id="liveLabel">● PREVIEW</div>
+   <div id="videoArea">Your Live Video</div>
+  </div>
+  <div class="controls">
+   <button onclick="toggleCamera()" id="camBtn">📷 Camera</button>
+   <button onclick="toggleMic()" id="micBtn">🎙 Mic</button>
+   <button onclick="toggleScreen()" id="screenBtn">🖥 Screen</button>
+   <button class="danger" onclick="endLive()">END LIVE</button>
+  </div>
+ </div>
+
+ <aside class="side">
+  <div class="section">
+   <h3>Join Requests <span id="requestCount">0</span></h3>
+   <div id="requests">No pending requests</div>
+  </div>
+  <div class="section">
+   <h3>Connected Viewers</h3>
+   <div id="viewers">No viewers connected</div>
+  </div>
+ </aside>
+</main>
+
 <script>
-let room=null;
-let hostPassword="";
-let pollTimer=null;
-let cameraOn=true;
-let micOn=true;
+const API = location.origin;
+let password = "";
+let room = null;
+let live = false;
+let cameraOn = true;
+let micOn = true;
+let screenOn = false;
+let poller = null;
 
-const API="";
-const LK=window.LivekitClient;
-
-function message(text){
- document.getElementById("message").textContent=text;
-}
-
-function addRemoteTrack(track,participant){
- const grid=document.getElementById("videoGrid");
- const id="participant-"+participant.sid;
-
- let tile=document.getElementById(id);
-
- if(!tile){
-  tile=document.createElement("div");
-  tile.id=id;
-  tile.className="video-tile";
-
-  const title=document.createElement("h3");
-  title.textContent=participant.name || "Student";
-  tile.appendChild(title);
-  grid.appendChild(tile);
- }
-
- const element=track.attach();
-
- if(track.kind==="video"){
-  element.autoplay=true;
-  element.playsInline=true;
-  element.style.width="100%";
-  tile.appendChild(element);
- }else if(track.kind==="audio"){
-  element.autoplay=true;
-  element.style.display="none";
-  tile.appendChild(element);
- }
-}
-
-function removeRemoteTrack(track){
- track.detach().forEach(el=>el.remove());
+async function api(path,method="GET",body=null){
+ const options={
+  method,
+  headers:{"Content-Type":"application/json","x-host-password":password}
+ };
+ if(body) options.body=JSON.stringify(body);
+ const response=await fetch(API+path,options);
+ const data=await response.json();
+ if(!response.ok) throw new Error(data.error || data.message || "Request failed");
+ return data;
 }
 
 async function startLive(){
-
- if(!LK){
-  message("LiveKit library failed to load.");
-  return;
- }
-
- hostPassword=document.getElementById("password").value.trim();
-
- if(!hostPassword){
-  message("Please enter Host Password.");
-  return;
- }
-
- const btn=document.getElementById("startBtn");
- btn.disabled=true;
- message("Connecting to live studio...");
-
+ password=document.getElementById("password").value.trim();
+ if(!password){showMessage("Enter password");return}
+ showMessage("Connecting...");
  try{
-  const response=await fetch(API+"/api/token/host",{
-   method:"POST",
-   headers:{
-    "Content-Type":"application/json",
-    "x-host-password":hostPassword
-   },
-   body:JSON.stringify({})
-  });
-
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error || "Host login failed");
-
-  room=new LK.Room({
-   adaptiveStream:true,
-   dynacast:true
-  });
-
-  room.on(LK.RoomEvent.TrackSubscribed,
-   (track,publication,participant)=>{
-    addRemoteTrack(track,participant);
-   });
-
-  room.on(LK.RoomEvent.TrackUnsubscribed,
-   (track,publication,participant)=>{
-    removeRemoteTrack(track);
-   });
-
-  room.on(LK.RoomEvent.ParticipantDisconnected,
-   participant=>{
-    const tile=document.getElementById("participant-"+participant.sid);
-    if(tile)tile.remove();
-    updateStudents();
-   });
-
-  room.on(LK.RoomEvent.ParticipantConnected,updateStudents);
-
+  const data=await api("/api/token/host","POST");
+  room=new LivekitClient.Room();
   await room.connect(data.serverUrl,data.token);
-
-  document.getElementById("login").classList.add("hidden");
-  document.getElementById("dashboard").classList.remove("hidden");
-  document.getElementById("hostName").textContent=data.hostName || "CreativeNest Host";
-  document.getElementById("liveStatus").textContent="● LIVE AND CONNECTED";
-  document.getElementById("topStatus").textContent="● LIVE";
-
   await room.localParticipant.setCameraEnabled(true);
   await room.localParticipant.setMicrophoneEnabled(true);
-
-  const hostVideo=document.getElementById("hostVideo");
-  const pub=room.localParticipant.getTrackPublication(LK.Track.Source.Camera);
-
-  if(pub && pub.track)pub.track.attach(hostVideo);
-
-  cameraOn=true;
-  micOn=true;
-  updateStudents();
-
-  room.remoteParticipants.forEach(participant=>{
-   participant.trackPublications.forEach(pub=>{
-    if(pub.track && pub.isSubscribed){
-     addRemoteTrack(pub.track,participant);
-    }
-   });
+  room.on(LivekitClient.RoomEvent.TrackSubscribed,(track,publication,participant)=>{
+   if(track.kind==="video"){
+    const el=track.attach();
+    el.style.width="100%";
+    el.style.height="100%";
+    document.getElementById("videoArea").innerHTML="";
+    document.getElementById("videoArea").appendChild(el);
+   }
   });
+  room.on(LivekitClient.RoomEvent.TrackUnsubscribed,(track)=>{
+   track.detach().forEach(el=>el.remove());
+  });
+  live=true;
+  document.getElementById("login").style.display="none";
+  document.getElementById("status").textContent="● LIVE";
+  document.getElementById("liveLabel").textContent="● LIVE NOW";
+  document.getElementById("videoArea").innerHTML="";
+  room.localParticipant.videoTrackPublications.forEach(p=>{
+   if(p.track){
+    const el=p.track.attach();
+    el.style.width="100%";
+    el.style.height="100%";
+    document.getElementById("videoArea").appendChild(el);
+   }
+  });
+  poller=setInterval(refreshPanel,3000);
+  refreshPanel();
+ }catch(e){showMessage(e.message)}
+}
 
-  pollTimer=setInterval(updateStudents,5000);
-
- }catch(error){
-  message(error.message);
-  if(room){
-   await room.disconnect().catch(()=>{});
-   room=null;
-  }
-  btn.disabled=false;
- }
+function showMessage(msg){
+ document.getElementById("message").textContent=msg;
 }
 
 async function toggleCamera(){
  if(!room)return;
  cameraOn=!cameraOn;
  await room.localParticipant.setCameraEnabled(cameraOn);
- document.getElementById("cameraBtn").textContent=
-  cameraOn?"TURN OFF":"TURN ON";
-
- const pub=room.localParticipant.getTrackPublication(LK.Track.Source.Camera);
- const video=document.getElementById("hostVideo");
-
- if(cameraOn && pub && pub.track)pub.track.attach(video);
- else video.srcObject=null;
+ document.getElementById("camBtn").textContent=cameraOn?"📷 Camera":"📷 Camera Off";
 }
-
 async function toggleMic(){
  if(!room)return;
  micOn=!micOn;
  await room.localParticipant.setMicrophoneEnabled(micOn);
- document.getElementById("micBtn").textContent=
-  micOn?"MUTE MIC":"UNMUTE MIC";
+ document.getElementById("micBtn").textContent=micOn?"🎙 Mic":"🔇 Mic Off";
+}
+async function toggleScreen(){
+ if(!room)return;
+ try{
+  screenOn=!screenOn;
+  await room.localParticipant.setScreenShareEnabled(screenOn);
+  document.getElementById("screenBtn").textContent=screenOn?"Stop Screen":"🖥 Screen";
+ }catch(e){screenOn=false;alert(e.message)}
 }
 
-async function updateStudents(){
- if(!hostPassword)return;
+async function refreshPanel(){
+ if(!live)return;
+ try{
+  const data=await api("/api/host/requests");
+  const list=data.requests||[];
+  document.getElementById("requestCount").textContent=list.length;
+  document.getElementById("requests").innerHTML=list.length?
+   list.map(r=>`<div class="item">${safe(r.studentName||r.name||"Viewer")}<br>
+   <button class="primary" onclick="approve('${safe(r.requestId||r.id)}')">Approve</button>
+   <button class="danger" onclick="reject('${safe(r.requestId||r.id)}')">Reject</button></div>`).join("")
+   :"No pending requests";
+ }catch(e){console.log(e.message)}
 
  try{
-  const response=await fetch(API+"/api/host/participants",{
-   headers:{"x-host-password":hostPassword}
-  });
+  const data=await api("/api/host/participants");
+  const people=data.participants||[];
+  document.getElementById("viewers").innerHTML=people.length?
+   people.filter(p=>!String(p.identity).startsWith("host-"))
+   .map(p=>`<div class="item">${safe(p.name||p.identity)}</div>`).join("")
+   :"No viewers connected";
+ }catch(e){console.log(e.message)}
+}
 
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error || "Unable to load students");
-
-  document.getElementById("total").textContent=data.total;
-
-  const box=document.getElementById("students");
-  box.innerHTML="";
-
-  if(!data.students || !data.students.length){
-   box.textContent="No students connected yet.";
-   return;
-  }
-
-  data.students.forEach(student=>{
-   const item=document.createElement("div");
-   item.className="participant";
-
-   const name=document.createElement("strong");
-   name.textContent=student.name;
-
-   const status=document.createElement("span");
-   status.className="status";
-   status.textContent="● Connected";
-
-   item.append(name,status);
-   box.appendChild(item);
-  });
-
- }catch(error){
-  console.error(error);
- }
+async function approve(id){
+ try{await api("/api/host/requests/"+encodeURIComponent(id)+"/approve","POST");refreshPanel()}
+ catch(e){alert(e.message)}
+}
+async function reject(id){
+ try{await api("/api/host/requests/"+encodeURIComponent(id)+"/reject","POST");refreshPanel()}
+ catch(e){alert(e.message)}
+}
+function safe(value){
+ return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
 async function endLive(){
- if(!confirm("Are you sure you want to end this live class?"))return;
-
- try{
-  const response=await fetch(API+"/api/live/end",{
-   method:"POST",
-   headers:{"x-host-password":hostPassword}
-  });
-
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error || "Could not end live");
-
-  if(pollTimer)clearInterval(pollTimer);
-  if(room)await room.disconnect();
-
-  room=null;
-  document.getElementById("dashboard").classList.add("hidden");
-  document.getElementById("login").classList.remove("hidden");
-  document.getElementById("topStatus").textContent="● OFFLINE";
-  document.getElementById("password").value="";
-  document.getElementById("startBtn").disabled=false;
-  document.getElementById("videoGrid").innerHTML=
-   '<div class="video-tile"><h3>Your Camera</h3><video id="hostVideo" autoplay playsinline muted></video></div>';
-
-  message("Live class ended successfully.");
-
- }catch(error){
-  alert(error.message);
- }
+ if(!confirm("End this live class?"))return;
+ try{await api("/api/live/end","POST")}catch(e){console.log(e.message)}
+ if(poller)clearInterval(poller);
+ if(room)await room.disconnect();
+ room=null;live=false;
+ document.getElementById("status").textContent="● OFFLINE";
+ document.getElementById("liveLabel").textContent="● PREVIEW";
+ document.getElementById("videoArea").innerHTML="Your Live Video";
+ document.getElementById("login").style.display="flex";
+ document.getElementById("password").value="";
 }
 </script>
 </body>
