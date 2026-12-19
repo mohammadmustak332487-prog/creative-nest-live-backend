@@ -5,87 +5,288 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Creative Nest Live</title>
+
 <style>
-*{box-sizing:border-box}
-body{
-  margin:0;
-  background:#0b1120;
-  color:white;
-  font-family:Arial,sans-serif;
-  min-height:100vh;
-  display:grid;
-  place-items:center;
-  padding:20px;
+* {
+  box-sizing: border-box;
 }
-.card{
-  width:100%;
-  max-width:420px;
-  background:#172033;
-  padding:30px;
-  border-radius:18px;
-  text-align:center;
-  border:1px solid #334155;
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #080f20;
+  color: white;
+  font-family: Arial, sans-serif;
 }
-h1{color:#60a5fa}
-input,button{
-  width:100%;
-  padding:15px;
-  margin-top:15px;
-  border:0;
-  border-radius:9px;
-  font-size:16px;
+
+.card {
+  width: 100%;
+  max-width: 430px;
+  background: #172033;
+  padding: 28px;
+  border-radius: 20px;
+  text-align: center;
+  border: 1px solid #334155;
+  box-shadow: 0 15px 50px #0008;
 }
-button{
-  background:#2563eb;
-  color:white;
-  font-weight:bold;
-  cursor:pointer;
+
+.logo {
+  font-size: 28px;
+  font-weight: bold;
+  color: #60a5fa;
+  margin-bottom: 8px;
 }
-#message{color:#93c5fd}
+
+.subtitle {
+  color: #94a3b8;
+  margin-bottom: 25px;
+}
+
+.host-box {
+  background: #0b1427;
+  padding: 15px;
+  border-radius: 12px;
+  margin: 20px 0;
+  border: 1px solid #334155;
+}
+
+.host-label {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 7px;
+}
+
+.host-name {
+  font-size: 19px;
+  font-weight: bold;
+  color: #60a5fa;
+}
+
+input, button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 13px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 16px;
+}
+
+input {
+  background: #263449;
+  color: white;
+  outline: none;
+  border: 1px solid #475569;
+}
+
+input::placeholder {
+  color: #94a3b8;
+}
+
+button {
+  background: #2563eb;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+#message {
+  color: #93c5fd;
+  font-size: 14px;
+  margin-top: 18px;
+}
+
+.success {
+  display: none;
+  background: #0b1427;
+  border: 1px solid #16a34a;
+  border-radius: 12px;
+  padding: 18px;
+  margin-top: 20px;
+  text-align: left;
+}
+
+.success p {
+  margin: 10px 0;
+}
+
+.footer {
+  color: #64748b;
+  font-size: 12px;
+  margin-top: 25px;
+}
 </style>
 </head>
+
 <body>
+
 <div class="card">
-  <h1>CREATIVE NEST LIVE</h1>
+
+  <div class="logo">CREATIVE NEST</div>
   <h2>LIVE STREAMING</h2>
-  <p>Join your live streaming</p>
-  <input id="code" type="password"
-  placeholder="Enter STREAMING Access Code">
-  <button onclick="joinLive()">JOIN LIVE STREAMING</button>
+
+  <p class="subtitle">
+    Welcome! Join your live class.
+  </p>
+
+  <div class="host-box">
+    <div class="host-label">YOUR LIVE HOST</div>
+    <div class="host-name" id="hostName">
+      Checking host...
+    </div>
+    <div id="liveStatus" class="host-label">
+      Checking live status...
+    </div>
+  </div>
+
+  <div id="loginArea">
+
+    <input
+      id="studentName"
+      type="text"
+      maxlength="40"
+      placeholder="Enter your full name"
+      autocomplete="name"
+    >
+
+    <input
+      id="code"
+      type="password"
+      placeholder="Enter Streaming Access Code"
+    >
+
+    <button id="joinButton" onclick="joinLive()">
+      JOIN LIVE STREAMING
+    </button>
+
+  </div>
+
+  <div class="success" id="successBox">
+    <h3 style="color:#22c55e">
+      Access Verified!
+    </h3>
+
+    <p>Student: <strong id="shownStudent"></strong></p>
+    <p>Host: <strong id="shownHost"></strong></p>
+
+    <p style="color:#93c5fd">
+      Your identity has been verified.
+    </p>
+  </div>
+
   <p id="message"></p>
+
+  <div class="footer">
+    © Creative Nest Live
+  </div>
+
 </div>
 
 <script>
-async function joinLive(){
-  const code=document.getElementById("code").value.trim();
-  const message=document.getElementById("message");
 
-  if(!code){
-    message.textContent="Please enter access code";
+async function checkLiveStatus() {
+  const hostName = document.getElementById("hostName");
+  const liveStatus = document.getElementById("liveStatus");
+
+  try {
+    const response = await fetch("/api/live/status");
+    const data = await response.json();
+
+    hostName.textContent = data.hostName || "CreativeNest Host";
+
+    if (data.hostPresent) {
+      liveStatus.textContent = "● HOST IS LIVE";
+      liveStatus.style.color = "#22c55e";
+    } else {
+      liveStatus.textContent = "Host is currently offline";
+      liveStatus.style.color = "#fbbf24";
+    }
+
+  } catch (error) {
+    hostName.textContent = "Unavailable";
+    liveStatus.textContent = "Unable to check live status";
+  }
+}
+
+async function joinLive() {
+
+  const nameInput = document.getElementById("studentName");
+  const codeInput = document.getElementById("code");
+  const message = document.getElementById("message");
+  const button = document.getElementById("joinButton");
+
+  const studentName = nameInput.value.trim();
+  const accessCode = codeInput.value.trim();
+
+  if (studentName.length < 2) {
+    message.textContent = "Please enter your full name.";
     return;
   }
 
-  message.textContent="Connecting...";
+  if (!accessCode) {
+    message.textContent = "Please enter access code.";
+    return;
+  }
 
-  try{
-    const response=await fetch("/api/token/viewer",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({accessCode:code})
+  button.disabled = true;
+  message.textContent = "Verifying your access...";
+
+  try {
+
+    const response = await fetch("/api/token/viewer", {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json"
+      },
+
+      body: JSON.stringify({
+        studentName: studentName,
+        accessCode: accessCode
+      })
     });
 
-    const data=await response.json();
+    const data = await response.json();
 
-    if(!response.ok){
+    if (!response.ok) {
       throw new Error(data.error || "Connection failed");
     }
 
-    message.textContent="Access verified! LiveKit connection will be added next.";
-  }catch(error){
-    message.textContent=error.message;
+    document.getElementById("shownStudent").textContent =
+      data.studentName || studentName;
+
+    document.getElementById("shownHost").textContent =
+      data.hostName || "CreativeNest Host";
+
+    document.getElementById("hostName").textContent =
+      data.hostName || "CreativeNest Host";
+
+    document.getElementById("loginArea").style.display = "none";
+
+    document.getElementById("successBox").style.display = "block";
+
+    message.textContent = "Identity verified successfully!";
+
+  } catch (error) {
+
+    message.textContent = error.message;
+    button.disabled = false;
+
   }
 }
+
+checkLiveStatus();
+
+setInterval(checkLiveStatus, 10000);
+
 </script>
+
 </body>
 </html>
-
