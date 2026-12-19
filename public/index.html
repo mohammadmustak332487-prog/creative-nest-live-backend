@@ -5,42 +5,28 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CreativeNest Student Live</title>
-
 <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-
 <style>
 *{box-sizing:border-box}
-body{
- margin:0;background:#090d18;color:white;
- font-family:Arial,sans-serif;padding:20px;
-}
+body{margin:0;background:#090d18;color:white;font-family:Arial,sans-serif;padding:20px}
 .container{max-width:850px;margin:auto}
 h1{text-align:center;color:#8b9cff}
-.panel{
- background:#151d30;padding:20px;
- border-radius:16px;margin:15px 0;
-}
-input,button{
- width:100%;padding:14px;margin:8px 0;
- border:0;border-radius:9px;font-size:16px;
-}
-button{background:#6578ff;color:white;font-weight:bold}
+.panel{background:#151d30;padding:20px;border-radius:16px;margin:15px 0}
+input,button{width:100%;padding:14px;margin:8px 0;border:0;border-radius:9px;font-size:16px}
+button{background:#6578ff;color:white;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-.videos{
- display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
- gap:15px;
-}
-.video-box{
- background:#202b42;border-radius:12px;
- padding:10px;min-height:180px;
-}
+.videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}
+.video-box{background:#202b42;border-radius:12px;padding:10px;min-height:180px}
 video{width:100%;border-radius:10px;background:#000}
 audio{display:none}
 .status{color:#8dffb0;text-align:center}
 #message{color:#ffcf75}
+#chatMessages{height:180px;overflow:auto;background:#090d18;padding:10px;border-radius:9px}
+.chat-row{display:flex;gap:7px;align-items:center}
+.chat-row input{flex:1;min-width:0}
+.chat-row button{width:auto}
 </style>
 </head>
-
 <body>
 <div class="container">
 <h1>CreativeNest Live</h1>
@@ -71,6 +57,15 @@ audio{display:none}
 <button onclick="toggleCamera()">Turn Camera On/Off</button>
 <button onclick="toggleMic()">Turn Mic On/Off</button>
 <button onclick="leaveLive()" style="background:#d94747">Leave Live</button>
+
+<div class="panel">
+<h3>💬 Live Chat</h3>
+<div id="chatMessages"></div>
+<div class="chat-row">
+<input id="chatInput" placeholder="Write message...">
+<button onclick="sendChat()">Send</button>
+</div>
+</div>
 </div>
 </div>
 
@@ -82,7 +77,7 @@ let micOn=true;
 const videoBox=document.getElementById("myVideo");
 const remoteBox=document.getElementById("remoteVideos");
 
-function addTrack(track, publication, participant){
+function addTrack(track,publication,participant){
  const element=track.attach();
  if(track.kind==="video"){
    element.autoplay=true;
@@ -96,7 +91,7 @@ function addTrack(track, publication, participant){
        box.id="p-"+participant.identity;
        box.className="video-box";
        box.innerHTML="<h3></h3>";
-       box.querySelector("h3").textContent=participant.name || "Participant";
+       box.querySelector("h3").textContent=participant.name||"Participant";
        remoteBox.appendChild(box);
      }
      box.appendChild(element);
@@ -109,7 +104,7 @@ function addTrack(track, publication, participant){
 
 function removeParticipant(participant){
  const box=document.getElementById("p-"+participant.identity);
- if(box) box.remove();
+ if(box)box.remove();
 }
 
 async function joinLive(){
@@ -118,79 +113,106 @@ async function joinLive(){
  const msg=document.getElementById("message");
  const btn=document.getElementById("joinBtn");
 
- if(!name || !code){
+ if(!name||!code){
    msg.textContent="Enter your name and access code.";
    return;
  }
 
  btn.disabled=true;
- msg.textContent="Connecting...";
+ msg.textContent="Requesting to join...";
 
  try{
    const response=await fetch("/api/token/viewer",{
      method:"POST",
      headers:{"Content-Type":"application/json"},
-     body:JSON.stringify({
-       studentName:name,
-       accessCode:code
-     })
+     body:JSON.stringify({studentName:name,accessCode:code})
    });
 
    const data=await response.json();
+   if(!response.ok)throw new Error(data.error||data.message||"Access denied");
 
-   if(!response.ok) throw new Error(data.error || data.message || "Access denied");
+   room=new LivekitClient.Room({adaptiveStream:true,dynacast:true});
 
-   room=new LivekitClient.Room({
-     adaptiveStream:true,
-     dynacast:true
+   room.on(LivekitClient.RoomEvent.DataReceived,(payload,participant)=>{
+     try{
+       const chat=JSON.parse(new TextDecoder().decode(payload));
+       showChatMessage(chat.name||participant?.identity||"Host",chat.text);
+     }catch(e){}
    });
 
-   room.on(LivekitClient.RoomEvent.TrackSubscribed,
-     (track,publication,participant)=>{
-       addTrack(track,publication,participant);
-     });
+   room.on(LivekitClient.RoomEvent.TrackSubscribed,(track,publication,participant)=>{
+     addTrack(track,publication,participant);
+   });
 
-   room.on(LivekitClient.RoomEvent.TrackUnsubscribed,
-     (track,publication,participant)=>{
-       track.detach().forEach(el=>el.remove());
-     });
+   room.on(LivekitClient.RoomEvent.TrackUnsubscribed,(track)=>{
+     track.detach().forEach(el=>el.remove());
+   });
 
-   room.on(LivekitClient.RoomEvent.ParticipantDisconnected,
-     participant=>removeParticipant(participant));
+   room.on(LivekitClient.RoomEvent.ParticipantDisconnected,participant=>{
+     removeParticipant(participant);
+   });
 
-   room.on(LivekitClient.RoomEvent.ParticipantConnected,
-     participant=>{
-       const box=document.createElement("div");
-       box.id="p-"+participant.identity;
-       box.className="video-box";
-       box.innerHTML="<h3></h3>";
-       box.querySelector("h3").textContent=participant.name || "Participant";
-       remoteBox.appendChild(box);
-     });
+   room.on(LivekitClient.RoomEvent.ParticipantConnected,participant=>{
+     const box=document.createElement("div");
+     box.id="p-"+participant.identity;
+     box.className="video-box";
+     box.innerHTML="<h3></h3>";
+     box.querySelector("h3").textContent=participant.name||"Participant";
+     remoteBox.appendChild(box);
+   });
 
    await room.connect(data.serverUrl,data.token);
 
    document.getElementById("login").style.display="none";
    document.getElementById("livePanel").style.display="block";
-   document.getElementById("hostInfo").textContent=
-     "Host: "+(data.hostName || "CreativeNest Host");
+   document.getElementById("hostInfo").textContent="Host: "+(data.hostName||"CreativeNest Host");
 
    await room.localParticipant.setCameraEnabled(true);
    await room.localParticipant.setMicrophoneEnabled(true);
 
    room.localParticipant.videoTrackPublications.forEach(pub=>{
-     if(pub.track) addTrack(pub.track,pub,room.localParticipant);
+     if(pub.track)addTrack(pub.track,pub,room.localParticipant);
    });
 
    room.remoteParticipants.forEach(participant=>{
      participant.trackPublications.forEach(pub=>{
-       if(pub.track) addTrack(pub.track,pub,participant);
+       if(pub.track)addTrack(pub.track,pub,participant);
      });
    });
 
  }catch(error){
    msg.textContent=error.message;
    btn.disabled=false;
+ }
+}
+
+function showChatMessage(name,text){
+ const box=document.getElementById("chatMessages");
+ if(!box)return;
+ const div=document.createElement("div");
+ div.textContent=name+": "+text;
+ div.style.padding="5px";
+ box.appendChild(div);
+ box.scrollTop=box.scrollHeight;
+}
+
+async function sendChat(){
+ const input=document.getElementById("chatInput");
+ const text=input.value.trim();
+ if(!text||!room)return;
+
+ try{
+   await room.localParticipant.publishData(
+     new TextEncoder().encode(JSON.stringify({
+       name:document.getElementById("studentName").value||"Viewer",
+       text:text
+     })),
+     {reliable:true}
+   );
+   showChatMessage("You",text);
+   input.value="";
+ }catch(error){
+   alert("Message could not be sent: "+error.message);
  }
 }
 
@@ -213,46 +235,6 @@ async function leaveLive(){
  }
  location.reload();
 }
- room.on(LivekitClient.RoomEvent.DataReceived, (payload, participant) => {
-  try {
-    const msg = JSON.parse(new TextDecoder().decode(payload));
-    showChatMessage(msg.name || participant?.identity || "Host", msg.text);
-  } catch(e) {}
-});
-
-function showChatMessage(name, text) {
-  const box = document.getElementById("chatMessages");
-  if (!box) return;
-  const div = document.createElement("div");
-  div.textContent = name + ": " + text;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
-}
-
-async function sendChat() {
-  const input = document.getElementById("chatInput");
-  const text = input.value.trim();
-  if (!text || !room) return;
-
-  await room.localParticipant.publishData(
-    new TextEncoder().encode(JSON.stringify({
-      name: document.getElementById("studentName")?.value || "Viewer",
-      text
-    })),
-    { reliable: true }
-  );
-
-  showChatMessage("You", text);
-  input.value = "";
-}
 </script>
- <div style="background:#111827;padding:12px;border-radius:12px;color:white">
-  <h3>💬 Live Chat</h3>
-  <div id="chatMessages" style="height:130px;overflow:auto;background:#080d1b;padding:8px;border-radius:8px"></div>
-  <div style="display:flex;gap:6px">
-    <input id="chatInput" placeholder="Write message..." style="flex:1;min-width:0;padding:10px">
-    <button onclick="sendChat()">Send</button>
-  </div>
- </div>
 </body>
 </html>
