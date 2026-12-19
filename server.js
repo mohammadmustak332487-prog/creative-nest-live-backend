@@ -64,10 +64,25 @@ app.use(cors({
 // Rate limiter
 app.use("/api", rateLimit({
   windowMs: 60 * 1000,
-  limit: 30,
+  limit: 120,
   standardHeaders: "draft-8",
   legacyHeaders: false
 }));
+
+// Pending and approved requests
+const joinRequests = new Map();
+
+const REQUEST_EXPIRY = 5 * 60 * 1000;
+
+function cleanRequests() {
+  const now = Date.now();
+
+  for (const [id, request] of joinRequests) {
+    if (now - request.createdAt > REQUEST_EXPIRY) {
+      joinRequests.delete(id);
+    }
+  }
+}
 
 // Secure comparison
 function secureEqual(a, b) {
@@ -176,7 +191,6 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
     }
 
     const identity = "host-" + crypto.randomUUID();
-
     const token = await createToken(identity, HOST_NAME);
 
     res.json({
@@ -195,9 +209,11 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
   }
 });
 
-// STUDENT TOKEN
-app.post("/api/token/viewer", async (req, res) => {
+// VIEWER REQUEST TO JOIN
+app.post("/api/viewer/request", async (req, res) => {
   try {
+    cleanRequests();
+
     const { studentName, accessCode } = req.body;
 
     if (!secureEqual(accessCode, VIEWER_ACCESS_CODE)) {
@@ -224,26 +240,153 @@ app.post("/api/token/viewer", async (req, res) => {
       });
     }
 
-    const identity = "student-" + crypto.randomUUID();
+    const requestId = crypto.randomBytes(32).toString("hex");
 
-    const token = await createToken(identity, cleanName);
+    joinRequests.set(requestId, {
+      name: cleanName,
+      status: "pending",
+      createdAt: Date.now(),
+      token: null
+    });
 
     res.json({
       success: true,
-      token,
-      serverUrl: LIVEKIT_URL,
-      room: ROOM_NAME,
-      studentName: cleanName,
-      hostName: HOST_NAME
+      requestId,
+      status: "pending",
+      message: "Waiting for host approval"
     });
 
   } catch (error) {
-    console.error("Student token error:", error);
+    console.error("Join request error:", error);
 
     res.status(500).json({
-      error: "Student token creation failed"
+      error: "Could not send join request"
     });
   }
+});
+
+// VIEWER CHECKS REQUEST STATUS
+app.get("/api/viewer/request/:requestId", async (req, res) => {
+  cleanRequests();
+
+  const request = joinRequests.get(req.params.requestId);
+
+  if (!request) {
+    return res.status(404).json({
+      error: "Request expired or not found"
+    });
+  }
+
+  if (request.status === "rejected") {
+    return res.json({
+      success: true,
+      status: "rejected",
+      message: "Host rejected your request"
+    });
+  }
+
+  if (request.status === "pending") {
+    return res.json({
+      success: true,
+      status: "pending",
+      message: "Waiting for host approval"
+    });
+  }
+
+  res.json({
+    success: true,
+    status: "approved",
+    token: request.token,
+    serverUrl: LIVEKIT_URL,
+    room: ROOM_NAME,
+    studentName: request.name,
+    hostName: HOST_NAME
+  });
+});
+
+// HOST: VIEW PENDING REQUESTS
+app.get("/api/host/requests", hostOnly, (req, res) => {
+  cleanRequests();
+
+  const requests = [];
+
+  for (const [id, request] of joinRequests) {
+    if (request.status === "pending") {
+      requests.push({
+        requestId: id,
+        name: request.name,
+        createdAt: request.createdAt
+      });
+    }
+  }
+
+  res.json({
+    success: true,
+    total: requests.length,
+    requests
+  });
+});
+
+// HOST: APPROVE REQUEST
+app.post("/api/host/requests/:requestId/approve", hostOnly, async (req, res) => {
+  try {
+    cleanRequests();
+
+    const request = joinRequests.get(req.params.requestId);
+
+    if (!request || request.status !== "pending") {
+      return res.status(404).json({
+        error: "Pending request not found"
+      });
+    }
+
+    if (!(await isHostPresent())) {
+      return res.status(403).json({
+        error: "Host is not live"
+      });
+    }
+
+    const identity = "student-" + crypto.randomUUID();
+
+    const token = await createToken(identity, request.name);
+
+    request.status = "approved";
+    request.token = token;
+    request.identity = identity;
+
+    res.json({
+      success: true,
+      message: request.name + " approved"
+    });
+
+  } catch (error) {
+    console.error("Approval error:", error);
+
+    res.status(500).json({
+      error: "Could not approve request"
+    });
+  }
+});
+
+// HOST: REJECT REQUEST
+app.post("/api/host/requests/:requestId/reject", hostOnly, (req, res) => {
+  cleanRequests();
+
+  const request = joinRequests.get(req.params.requestId);
+
+  if (!request || request.status !== "pending") {
+    return res.status(404).json({
+      error: "Pending request not found"
+    });
+  }
+
+  request.status = "rejected";
+  request.token = null;
+
+  res.json({
+    success: true,
+    message: "Request rejected"
+  });
 });
 
 // HOST PARTICIPANTS
@@ -254,7 +397,7 @@ app.get("/api/host/participants", hostOnly, async (req, res) => {
     const students = participants
       .filter(p => p.identity.startsWith("student-"))
       .map(p => ({
-        name: p.name || "Student",
+        name: p.name || "Viewer",
         identity: p.identity
       }));
 
@@ -273,9 +416,40 @@ app.get("/api/host/participants", hostOnly, async (req, res) => {
   }
 });
 
+// HOST: REMOVE VIEWER
+app.post("/api/host/participants/remove", hostOnly, async (req, res) => {
+  try {
+    const { identity } = req.body;
+
+    if (
+      typeof identity !== "string" ||
+      !identity.startsWith("student-")
+    ) {
+      return res.status(400).json({
+        error: "Invalid viewer identity"
+      });
+    }
+
+    await roomService.removeParticipant(ROOM_NAME, identity);
+
+    res.json({
+      success: true,
+      message: "Viewer removed"
+    });
+  } catch (error) {
+    console.error("Remove viewer error:", error);
+
+    res.status(500).json({
+      error: "Could not remove viewer"
+    });
+  }
+});
+
 // END LIVE
 app.post("/api/live/end", hostOnly, async (req, res) => {
   try {
+    joinRequests.clear();
+
     await roomService.deleteRoom(ROOM_NAME);
 
     res.json({
