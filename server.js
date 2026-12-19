@@ -1,19 +1,17 @@
 
-const express = require("express");
-const cors = require("cors");
-const rateLimit = require("express-rate-limit");
-const crypto = require("crypto");
+import express from "express";
+import cors from "cors";
+import rateLimit from "express-rate-limit";
+import crypto from "node:crypto";
 
-const {
+import {
   AccessToken,
   RoomServiceClient
-} = require("livekit-server-sdk");
+} from "livekit-server-sdk";
 
 const app = express();
 
-// IMPORTANT: Render proxy configuration
 app.set("trust proxy", 1);
-
 app.use(express.json());
 
 const PORT = process.env.PORT || 10000;
@@ -26,7 +24,6 @@ const HOST_PASSWORD = process.env.HOST_PASSWORD;
 const VIEWER_ACCESS_CODE = process.env.VIEWER_ACCESS_CODE;
 
 const HOST_NAME = process.env.HOST_NAME || "CreativeNest Host";
-
 const ROOM_NAME = "creative-nest-live-class";
 
 if (
@@ -36,7 +33,7 @@ if (
   !HOST_PASSWORD ||
   !VIEWER_ACCESS_CODE
 ) {
-  throw new Error("Required environment variables are missing.");
+  throw new Error("Missing required environment variables");
 }
 
 if (!LIVEKIT_URL.startsWith("wss://")) {
@@ -54,7 +51,7 @@ const roomService = new RoomServiceClient(
 // CORS
 const allowedOrigins = (process.env.ALLOWED_ORIGIN || "")
   .split(",")
-  .map(origin => origin.trim())
+  .map(x => x.trim())
   .filter(Boolean);
 
 app.use(cors({
@@ -63,30 +60,26 @@ app.use(cors({
   allowedHeaders: ["Content-Type", "x-host-password"]
 }));
 
-// Rate limit
-const limiter = rateLimit({
+// Rate limiter
+app.use("/api", rateLimit({
   windowMs: 60 * 1000,
   limit: 30,
   standardHeaders: "draft-8",
   legacyHeaders: false
-});
+}));
 
-app.use("/api", limiter);
-
-// Secure password comparison
+// Secure comparison
 function secureEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string") {
     return false;
   }
 
-  const first = Buffer.from(a);
-  const second = Buffer.from(b);
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
 
-  if (first.length !== second.length) {
-    return false;
-  }
+  if (x.length !== y.length) return false;
 
-  return crypto.timingSafeEqual(first, second);
+  return crypto.timingSafeEqual(x, y);
 }
 
 // Host authentication
@@ -102,27 +95,26 @@ function hostOnly(req, res, next) {
   next();
 }
 
-// Check room
-async function getRoomParticipants() {
-  const participants = await roomService.listParticipants(ROOM_NAME);
-  return participants;
+// Participants
+async function getParticipants() {
+  return await roomService.listParticipants(ROOM_NAME);
 }
 
-// Check host
+// Host status
 async function isHostPresent() {
   try {
-    const participants = await getRoomParticipants();
+    const participants = await getParticipants();
 
-    return participants.some(participant =>
-      participant.identity.startsWith("host-")
+    return participants.some(p =>
+      p.identity.startsWith("host-")
     );
-  } catch (error) {
+  } catch {
     return false;
   }
 }
 
-// Create token
-async function createToken(identity, name, isHost) {
+// Token generator
+async function createToken(identity, name) {
   const token = new AccessToken(
     LIVEKIT_API_KEY,
     LIVEKIT_API_SECRET,
@@ -144,7 +136,12 @@ async function createToken(identity, name, isHost) {
   return await token.toJwt();
 }
 
-// Server status
+// Health check
+app.get("/", (req, res) => {
+  res.send("CreativeNest Live Backend is running!");
+});
+
+// Live status
 app.get("/api/live/status", async (req, res) => {
   try {
     const hostPresent = await isHostPresent();
@@ -157,9 +154,9 @@ app.get("/api/live/status", async (req, res) => {
         ? "Host is live"
         : "Host is not in the room"
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({
-      error: "Could not check live status"
+      error: "Status check failed"
     });
   }
 });
@@ -179,11 +176,7 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
 
     const identity = "host-" + crypto.randomUUID();
 
-    const token = await createToken(
-      identity,
-      HOST_NAME,
-      true
-    );
+    const token = await createToken(identity, HOST_NAME);
 
     res.json({
       success: true,
@@ -192,12 +185,11 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
       room: ROOM_NAME,
       hostName: HOST_NAME
     });
-
   } catch (error) {
     console.error("Host token error:", error);
 
     res.status(500).json({
-      error: "Could not create host token"
+      error: "Host token creation failed"
     });
   }
 });
@@ -221,13 +213,11 @@ app.post("/api/token/viewer", async (req, res) => {
       /[\u0000-\u001F\u007F]/.test(cleanName)
     ) {
       return res.status(400).json({
-        error: "Enter a valid name (2-40 characters)"
+        error: "Enter a valid name"
       });
     }
 
-    const hostPresent = await isHostPresent();
-
-    if (!hostPresent) {
+    if (!(await isHostPresent())) {
       return res.status(403).json({
         error: "Host is not in the room"
       });
@@ -235,11 +225,7 @@ app.post("/api/token/viewer", async (req, res) => {
 
     const identity = "student-" + crypto.randomUUID();
 
-    const token = await createToken(
-      identity,
-      cleanName,
-      false
-    );
+    const token = await createToken(identity, cleanName);
 
     res.json({
       success: true,
@@ -254,15 +240,15 @@ app.post("/api/token/viewer", async (req, res) => {
     console.error("Student token error:", error);
 
     res.status(500).json({
-      error: "Could not create student token"
+      error: "Student token creation failed"
     });
   }
 });
 
-// HOST: PARTICIPANT LIST
+// HOST PARTICIPANTS
 app.get("/api/host/participants", hostOnly, async (req, res) => {
   try {
-    const participants = await getRoomParticipants();
+    const participants = await getParticipants();
 
     const students = participants
       .filter(p => p.identity.startsWith("student-"))
@@ -277,8 +263,9 @@ app.get("/api/host/participants", hostOnly, async (req, res) => {
       total: students.length,
       students
     });
-
   } catch (error) {
+    console.error("Participants error:", error);
+
     res.status(500).json({
       error: "Could not get participants"
     });
@@ -294,22 +281,16 @@ app.post("/api/live/end", hostOnly, async (req, res) => {
       success: true,
       message: "Live session ended"
     });
-
   } catch (error) {
     console.error("End live error:", error);
 
     res.status(500).json({
-      error: "Could not end live session"
+      error: "Could not end live"
     });
   }
 });
 
-// Health check
-app.get("/", (req, res) => {
-  res.send("CreativeNest Live Backend is running!");
-});
-
 // Start server
 app.listen(PORT, () => {
-  console.log("CreativeNest server running on port " + PORT);
+  console.log(`CreativeNest running on port ${PORT}`);
 });
