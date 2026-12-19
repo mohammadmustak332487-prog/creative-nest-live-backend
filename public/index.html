@@ -4,222 +4,210 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CreativeNest Student Live</title>
+<title>CreativeNest Live Class</title>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#090d18;color:white;font-family:Arial,sans-serif;padding:20px}
-.container{max-width:850px;margin:auto}
-h1{text-align:center;color:#8b9cff}
-.panel{background:#151d30;padding:20px;border-radius:16px;margin:15px 0}
-input,button{width:100%;padding:14px;margin:8px 0;border:0;border-radius:9px;font-size:16px}
-button{background:#6578ff;color:white;font-weight:bold;cursor:pointer}
+body{margin:0;background:#080f20;color:white;font-family:Arial;padding:15px}
+.container{max-width:1000px;margin:auto}
+h2{text-align:center;color:#60a5fa}
+.panel{background:#111d35;padding:18px;border-radius:15px;margin:12px 0}
+input,button{width:100%;padding:13px;margin:6px 0;border:0;border-radius:8px;font-size:15px}
+input{background:#263550;color:white}
+button{background:#2563eb;color:white;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-.videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}
-.video-box{background:#202b42;border-radius:12px;padding:10px;min-height:180px}
-video{width:100%;border-radius:10px;background:#000}
-audio{display:none}
-.status{color:#8dffb0;text-align:center}
-#message{color:#ffcf75}
-#chatMessages{height:180px;overflow:auto;background:#090d18;padding:10px;border-radius:9px}
-.chat-row{display:flex;gap:7px;align-items:center}
-.chat-row input{flex:1;min-width:0}
-.chat-row button{width:auto}
+#status{text-align:center;color:#fbbf24;margin:12px}
+.videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+video{width:100%;background:#000;border-radius:12px;min-height:160px}
+#livePanel{display:none}
+#chatMessages{height:220px;overflow:auto;background:#080f20;padding:10px;border-radius:8px}
+.msg{padding:7px;margin:5px 0;background:#1e3152;border-radius:7px;overflow-wrap:anywhere}
+.row{display:flex;gap:6px}
+.row input{flex:1;min-width:0}
+.row button{width:90px}
 </style>
 </head>
+
 <body>
 <div class="container">
-<h1>CreativeNest Live</h1>
+<h2>CreativeNest Live Class</h2>
 
-<div class="panel" id="login">
-<h2>Join Live Session</h2>
-<input id="studentName" placeholder="Enter your full name">
+<div class="panel" id="joinPanel">
+<h3>Join Live Class</h3>
+<input id="studentName" placeholder="Enter your name">
 <input id="accessCode" placeholder="Enter access code">
-<button id="joinBtn" onclick="joinLive()">Join Live</button>
-<p id="message"></p>
+<button id="joinBtn" onclick="requestJoin()">Request to Join</button>
+<div id="status">Enter your details to request access.</div>
 </div>
 
-<div class="panel" id="livePanel" style="display:none">
-<h2 class="status">● Connected to Live</h2>
-<p id="hostInfo">Host: Connecting...</p>
+<div class="panel" id="livePanel">
+<h3 id="welcome">You are Live</h3>
+<div class="videos" id="videos"></div>
 
-<div class="videos" id="videos">
-<div class="video-box">
-<h3>Student Camera</h3>
-<div id="myVideo"></div>
-</div>
-<div class="video-box">
-<h3>Host / Other Participants</h3>
-<div id="remoteVideos"></div>
-</div>
+<div class="row">
+<button onclick="toggleMic()">🎤 Mic</button>
+<button onclick="toggleCamera()">📷 Camera</button>
+<button onclick="leaveLive()" style="background:#dc2626">Leave</button>
 </div>
 
-<button onclick="toggleCamera()">Turn Camera On/Off</button>
-<button onclick="toggleMic()">Turn Mic On/Off</button>
-<button onclick="leaveLive()" style="background:#d94747">Leave Live</button>
-
-<div class="panel">
 <h3>💬 Live Chat</h3>
 <div id="chatMessages"></div>
-<div class="chat-row">
-<input id="chatInput" placeholder="Write message...">
+<div class="row">
+<input id="chatInput" placeholder="Write a message..." onkeydown="if(event.key==='Enter')sendChat()">
 <button onclick="sendChat()">Send</button>
-</div>
 </div>
 </div>
 </div>
 
 <script>
-let room;
-let cameraOn=true;
+let room=null;
+let pollTimer=null;
+let myName="";
 let micOn=true;
+let cameraOn=true;
 
-const videoBox=document.getElementById("myVideo");
-const remoteBox=document.getElementById("remoteVideos");
+const API="";
+const statusBox=document.getElementById("status");
 
-function addTrack(track,publication,participant){
- const element=track.attach();
- if(track.kind==="video"){
-   element.autoplay=true;
-   element.playsInline=true;
-   if(participant.isLocal){
-     videoBox.appendChild(element);
-   }else{
-     let box=document.getElementById("p-"+participant.identity);
-     if(!box){
-       box=document.createElement("div");
-       box.id="p-"+participant.identity;
-       box.className="video-box";
-       box.innerHTML="<h3></h3>";
-       box.querySelector("h3").textContent=participant.name||"Participant";
-       remoteBox.appendChild(box);
-     }
-     box.appendChild(element);
-   }
- }else if(track.kind==="audio"){
-   element.autoplay=true;
-   document.body.appendChild(element);
- }
+function setStatus(message){
+ statusBox.textContent=message;
 }
 
-function removeParticipant(participant){
- const box=document.getElementById("p-"+participant.identity);
- if(box)box.remove();
-}
-
-async function joinLive(){
+async function requestJoin(){
  const name=document.getElementById("studentName").value.trim();
  const code=document.getElementById("accessCode").value.trim();
- const msg=document.getElementById("message");
- const btn=document.getElementById("joinBtn");
 
- if(!name||!code){
-   msg.textContent="Enter your name and access code.";
-   return;
+ if(!name || !code){
+  setStatus("Please enter your name and access code.");
+  return;
  }
 
- btn.disabled=true;
- msg.textContent="Requesting to join...";
+ myName=name;
+ document.getElementById("joinBtn").disabled=true;
+ setStatus("Sending request to Host...");
 
  try{
-   const response=await fetch("/api/token/viewer",{
-     method:"POST",
-     headers:{"Content-Type":"application/json"},
-     body:JSON.stringify({studentName:name,accessCode:code})
-   });
+  const response=await fetch(API+"/api/viewer/request",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({
+    studentName:name,
+    accessCode:code
+   })
+  });
 
+  const data=await response.json();
+
+  if(!response.ok || !data.requestId){
+   throw new Error(data.message || data.error || "Request failed");
+  }
+
+  setStatus("Request sent. Waiting for Host approval...");
+  pollApproval(data.requestId);
+
+ }catch(error){
+  setStatus(error.message);
+  document.getElementById("joinBtn").disabled=false;
+ }
+}
+
+function pollApproval(requestId){
+ clearInterval(pollTimer);
+
+ pollTimer=setInterval(async()=>{
+  try{
+   const response=await fetch(API+"/api/viewer/request/"+encodeURIComponent(requestId));
    const data=await response.json();
-   if(!response.ok)throw new Error(data.error||data.message||"Access denied");
 
-   room=new LivekitClient.Room({adaptiveStream:true,dynacast:true});
+   if(!response.ok) throw new Error(data.message || "Approval check failed");
 
-   room.on(LivekitClient.RoomEvent.DataReceived,(payload,participant)=>{
-     try{
-       const chat=JSON.parse(new TextDecoder().decode(payload));
-       showChatMessage(chat.name||participant?.identity||"Host",chat.text);
-     }catch(e){}
-   });
-
-   room.on(LivekitClient.RoomEvent.TrackSubscribed,(track,publication,participant)=>{
-     addTrack(track,publication,participant);
-   });
-
-   room.on(LivekitClient.RoomEvent.TrackUnsubscribed,(track)=>{
-     track.detach().forEach(el=>el.remove());
-   });
-
-   room.on(LivekitClient.RoomEvent.ParticipantDisconnected,participant=>{
-     removeParticipant(participant);
-   });
-
-   room.on(LivekitClient.RoomEvent.ParticipantConnected,participant=>{
-     const box=document.createElement("div");
-     box.id="p-"+participant.identity;
-     box.className="video-box";
-     box.innerHTML="<h3></h3>";
-     box.querySelector("h3").textContent=participant.name||"Participant";
-     remoteBox.appendChild(box);
-   });
-
-   await room.connect(data.serverUrl,data.token);
-
-   document.getElementById("login").style.display="none";
-   document.getElementById("livePanel").style.display="block";
-   document.getElementById("hostInfo").textContent="Host: "+(data.hostName||"CreativeNest Host");
-
-   await room.localParticipant.setCameraEnabled(true);
-   await room.localParticipant.setMicrophoneEnabled(true);
-
-   room.localParticipant.videoTrackPublications.forEach(pub=>{
-     if(pub.track)addTrack(pub.track,pub,room.localParticipant);
-   });
-
-   room.remoteParticipants.forEach(participant=>{
-     participant.trackPublications.forEach(pub=>{
-       if(pub.track)addTrack(pub.track,pub,participant);
-     });
-   });
-
- }catch(error){
-   msg.textContent=error.message;
-   btn.disabled=false;
- }
+   if(data.status==="pending"){
+    setStatus("Waiting for Host approval...");
+   }
+   else if(data.status==="rejected"){
+    clearInterval(pollTimer);
+    setStatus("Your request was rejected by Host.");
+    document.getElementById("joinBtn").disabled=false;
+   }
+   else if(data.status==="approved"){
+    clearInterval(pollTimer);
+    setStatus("Approved! Connecting...");
+    await connectLive(data.token,data.serverUrl);
+   }
+  }catch(error){
+   clearInterval(pollTimer);
+   setStatus(error.message);
+   document.getElementById("joinBtn").disabled=false;
+  }
+ },2500);
 }
 
-function showChatMessage(name,text){
- const box=document.getElementById("chatMessages");
- if(!box)return;
- const div=document.createElement("div");
- div.textContent=name+": "+text;
- div.style.padding="5px";
- box.appendChild(div);
- box.scrollTop=box.scrollHeight;
-}
-
-async function sendChat(){
- const input=document.getElementById("chatInput");
- const text=input.value.trim();
- if(!text||!room)return;
-
+async function connectLive(token,serverUrl){
  try{
-   await room.localParticipant.publishData(
-     new TextEncoder().encode(JSON.stringify({
-       name:document.getElementById("studentName").value||"Viewer",
-       text:text
-     })),
-     {reliable:true}
-   );
-   showChatMessage("You",text);
-   input.value="";
+  room=new LivekitClient.Room();
+
+  room.on(LivekitClient.RoomEvent.TrackSubscribed,(track,publication,participant)=>{
+   addTrack(track,participant.identity);
+  });
+
+  room.on(LivekitClient.RoomEvent.TrackUnsubscribed,(track)=>{
+   track.detach().forEach(el=>el.remove());
+  });
+
+  room.on(LivekitClient.RoomEvent.DataReceived,(payload,participant)=>{
+   try{
+    const message=JSON.parse(new TextDecoder().decode(payload));
+    if(message.type==="chat"){
+     showMessage(message.name,message.text);
+    }
+   }catch(e){}
+  });
+
+  room.on(LivekitClient.RoomEvent.Disconnected,()=>{
+   document.getElementById("livePanel").style.display="none";
+   document.getElementById("joinPanel").style.display="block";
+   document.getElementById("joinBtn").disabled=false;
+   setStatus("Disconnected from Live Class.");
+  });
+
+  await room.connect(serverUrl,token);
+
+  document.getElementById("joinPanel").style.display="none";
+  document.getElementById("livePanel").style.display="block";
+  document.getElementById("welcome").textContent="Welcome "+myName;
+
+  await room.localParticipant.setCameraEnabled(true);
+  await room.localParticipant.setMicrophoneEnabled(true);
+
+  room.localParticipant.videoTrackPublications.forEach(pub=>{
+   if(pub.track)addTrack(pub.track,"You");
+  });
+
+  room.remoteParticipants.forEach(participant=>{
+   participant.trackPublications.forEach(pub=>{
+    if(pub.track)addTrack(pub.track,participant.identity);
+   });
+  });
+
  }catch(error){
-   alert("Message could not be sent: "+error.message);
+  setStatus("Connection error: "+error.message);
+  document.getElementById("joinBtn").disabled=false;
  }
 }
 
-async function toggleCamera(){
- if(!room)return;
- cameraOn=!cameraOn;
- await room.localParticipant.setCameraEnabled(cameraOn);
+function addTrack(track,identity){
+ const element=track.attach();
+ if(track.kind==="video"){
+  const box=document.createElement("div");
+  const label=document.createElement("div");
+  label.textContent=identity;
+  box.appendChild(label);
+  box.appendChild(element);
+  document.getElementById("videos").appendChild(box);
+ }else if(track.kind==="audio"){
+  document.body.appendChild(element);
+ }
 }
 
 async function toggleMic(){
@@ -228,12 +216,62 @@ async function toggleMic(){
  await room.localParticipant.setMicrophoneEnabled(micOn);
 }
 
-async function leaveLive(){
- if(room){
-   await room.disconnect();
-   room=null;
+async function toggleCamera(){
+ if(!room)return;
+ cameraOn=!cameraOn;
+ await room.localParticipant.setCameraEnabled(cameraOn);
+}
+
+async function sendChat(){
+ if(!room)return;
+
+ const input=document.getElementById("chatInput");
+ const text=input.value.trim();
+ if(!text)return;
+
+ const message={type:"chat",name:myName,text:text};
+
+ try{
+  await room.localParticipant.publishData(
+   new TextEncoder().encode(JSON.stringify(message)),
+   {reliable:true}
+  );
+  input.value="";
+ }catch(error){
+  showMessage("System","Message could not be sent.");
  }
- location.reload();
+}
+
+function showMessage(name,text){
+ const box=document.createElement("div");
+ box.className="msg";
+
+ const sender=document.createElement("b");
+ sender.textContent=name+": ";
+
+ const content=document.createElement("span");
+ content.textContent=text;
+
+ box.appendChild(sender);
+ box.appendChild(content);
+
+ const messages=document.getElementById("chatMessages");
+ messages.appendChild(box);
+ messages.scrollTop=messages.scrollHeight;
+}
+
+async function leaveLive(){
+ clearInterval(pollTimer);
+ if(room){
+  await room.disconnect();
+  room=null;
+ }
+ document.getElementById("videos").innerHTML="";
+ document.getElementById("chatMessages").innerHTML="";
+ document.getElementById("livePanel").style.display="none";
+ document.getElementById("joinPanel").style.display="block";
+ document.getElementById("joinBtn").disabled=false;
+ setStatus("You left the Live Class.");
 }
 </script>
 </body>
