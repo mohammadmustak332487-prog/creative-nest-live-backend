@@ -1,50 +1,49 @@
 
-import express from "express";
-import cors from "cors";
-import { rateLimit } from "express-rate-limit";
-import { timingSafeEqual, randomUUID } from "node:crypto";
-import {
+const express = require("express");
+const cors = require("cors");
+const rateLimit = require("express-rate-limit");
+const crypto = require("crypto");
+
+const {
   AccessToken,
   RoomServiceClient
-} from "livekit-server-sdk";
+} = require("livekit-server-sdk");
 
 const app = express();
 
-app.use(express.json({ limit: "10kb" }));
-app.use(express.static("public"));
+// IMPORTANT: Render proxy configuration
+app.set("trust proxy", 1);
 
-const {
-  LIVEKIT_URL,
-  LIVEKIT_API_KEY,
-  LIVEKIT_API_SECRET,
-  HOST_PASSWORD,
-  HOST_NAME = "CreativeNest Host",
-  VIEWER_ACCESS_CODE,
-  ALLOWED_ORIGIN,
-  PORT = 10000
-} = process.env;
+app.use(express.json());
 
-const required = {
-  LIVEKIT_URL,
-  LIVEKIT_API_KEY,
-  LIVEKIT_API_SECRET,
-  HOST_PASSWORD,
-  VIEWER_ACCESS_CODE,
-  ALLOWED_ORIGIN
-};
+const PORT = process.env.PORT || 10000;
 
-for (const [name, value] of Object.entries(required)) {
-  if (!value) throw new Error(`Missing environment variable: ${name}`);
+const LIVEKIT_URL = process.env.LIVEKIT_URL;
+const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY;
+const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET;
+
+const HOST_PASSWORD = process.env.HOST_PASSWORD;
+const VIEWER_ACCESS_CODE = process.env.VIEWER_ACCESS_CODE;
+
+const HOST_NAME = process.env.HOST_NAME || "CreativeNest Host";
+
+const ROOM_NAME = "creative-nest-live-class";
+
+if (
+  !LIVEKIT_URL ||
+  !LIVEKIT_API_KEY ||
+  !LIVEKIT_API_SECRET ||
+  !HOST_PASSWORD ||
+  !VIEWER_ACCESS_CODE
+) {
+  throw new Error("Required environment variables are missing.");
 }
 
 if (!LIVEKIT_URL.startsWith("wss://")) {
   throw new Error("LIVEKIT_URL must start with wss://");
 }
 
-const LIVEKIT_HTTP_URL =
-  LIVEKIT_URL.replace(/^wss:\/\//, "https://");
-
-const ROOM_NAME = "creative-nest-live-class";
+const LIVEKIT_HTTP_URL = LIVEKIT_URL.replace(/^wss:/, "https:");
 
 const roomService = new RoomServiceClient(
   LIVEKIT_HTTP_URL,
@@ -52,79 +51,115 @@ const roomService = new RoomServiceClient(
   LIVEKIT_API_SECRET
 );
 
+// CORS
+const allowedOrigins = (process.env.ALLOWED_ORIGIN || "")
+  .split(",")
+  .map(origin => origin.trim())
+  .filter(Boolean);
+
 app.use(cors({
-  origin: ALLOWED_ORIGIN,
+  origin: allowedOrigins.length ? allowedOrigins : true,
   methods: ["GET", "POST"],
   allowedHeaders: ["Content-Type", "x-host-password"]
 }));
 
-app.use("/api", rateLimit({
+// Rate limit
+const limiter = rateLimit({
   windowMs: 60 * 1000,
-  limit: 20
-}));
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false
+});
 
+app.use("/api", limiter);
+
+// Secure password comparison
 function secureEqual(a, b) {
-  const first = Buffer.from(String(a));
-  const second = Buffer.from(String(b));
+  if (typeof a !== "string" || typeof b !== "string") {
+    return false;
+  }
 
-  return first.length === second.length &&
-    timingSafeEqual(first, second);
+  const first = Buffer.from(a);
+  const second = Buffer.from(b);
+
+  if (first.length !== second.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(first, second);
 }
 
+// Host authentication
 function hostOnly(req, res, next) {
   const password = req.headers["x-host-password"];
 
-  if (!secureEqual(password || "", HOST_PASSWORD)) {
+  if (!secureEqual(password, HOST_PASSWORD)) {
     return res.status(401).json({
-      error: "Host authentication failed"
+      error: "Invalid host password"
     });
   }
 
   next();
 }
 
+// Check room
+async function getRoomParticipants() {
+  const participants = await roomService.listParticipants(ROOM_NAME);
+  return participants;
+}
+
+// Check host
 async function isHostPresent() {
   try {
-    const rooms = await roomService.listRooms([ROOM_NAME]);
+    const participants = await getRoomParticipants();
 
-    if (!rooms.some(room => room.name === ROOM_NAME)) {
-      return false;
-    }
-
-    const participants =
-      await roomService.listParticipants(ROOM_NAME);
-
-    return participants.some(p =>
-      p.identity.startsWith("host-")
+    return participants.some(participant =>
+      participant.identity.startsWith("host-")
     );
   } catch (error) {
-    console.error("Host presence:", error.message);
     return false;
   }
 }
 
-// HEALTH
-app.get("/health", (req, res) => {
-  res.json({
-    status: "online",
-    service: "Creative Nest Live"
-  });
-});
+// Create token
+async function createToken(identity, name, isHost) {
+  const token = new AccessToken(
+    LIVEKIT_API_KEY,
+    LIVEKIT_API_SECRET,
+    {
+      identity,
+      name,
+      ttl: "2h"
+    }
+  );
 
-// LIVE STATUS
+  token.addGrant({
+    roomJoin: true,
+    room: ROOM_NAME,
+    canPublish: true,
+    canSubscribe: true,
+    canPublishData: true
+  });
+
+  return await token.toJwt();
+}
+
+// Server status
 app.get("/api/live/status", async (req, res) => {
   try {
     const hostPresent = await isHostPresent();
 
     res.json({
-      success: true,
+      online: hostPresent,
       hostPresent,
-      hostName: HOST_NAME
+      hostName: HOST_NAME,
+      message: hostPresent
+        ? "Host is live"
+        : "Host is not in the room"
     });
   } catch (error) {
     res.status(500).json({
-      success: false,
-      hostPresent: false
+      error: "Could not check live status"
     });
   }
 });
@@ -134,43 +169,35 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
   try {
     const rooms = await roomService.listRooms([ROOM_NAME]);
 
-    if (!rooms.some(r => r.name === ROOM_NAME)) {
+    if (!rooms.length) {
       await roomService.createRoom({
         name: ROOM_NAME,
-        maxParticipants: 100,
-        emptyTimeout: 300
+        emptyTimeout: 300,
+        maxParticipants: 100
       });
     }
 
-    const token = new AccessToken(
-      LIVEKIT_API_KEY,
-      LIVEKIT_API_SECRET,
-      {
-        identity: `host-${randomUUID()}`,
-        name: HOST_NAME,
-        ttl: "1h"
-      }
+    const identity = "host-" + crypto.randomUUID();
+
+    const token = await createToken(
+      identity,
+      HOST_NAME,
+      true
     );
 
-    token.addGrant({
-      roomJoin: true,
-      room: ROOM_NAME,
-      canPublish: true,
-      canPublishData: true,
-      canSubscribe: true
-    });
-
     res.json({
+      success: true,
+      token,
       serverUrl: LIVEKIT_URL,
-      roomName: ROOM_NAME,
-      hostName: HOST_NAME,
-      token: await token.toJwt()
+      room: ROOM_NAME,
+      hostName: HOST_NAME
     });
 
   } catch (error) {
-    console.error("Host token error:", error.message);
+    console.error("Host token error:", error);
+
     res.status(500).json({
-      error: "Could not start live session"
+      error: "Could not create host token"
     });
   }
 });
@@ -178,131 +205,98 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
 // STUDENT TOKEN
 app.post("/api/token/viewer", async (req, res) => {
   try {
-    const { accessCode, studentName } = req.body || {};
+    const { studentName, accessCode } = req.body;
 
-    if (!secureEqual(accessCode || "", VIEWER_ACCESS_CODE)) {
+    if (!secureEqual(accessCode, VIEWER_ACCESS_CODE)) {
       return res.status(401).json({
-        error: "Invalid student access code"
+        error: "Incorrect access code"
       });
     }
 
+    const cleanName = String(studentName || "").trim();
+
     if (
-      typeof studentName !== "string" ||
-      studentName.trim().length < 2 ||
-      studentName.trim().length > 40 ||
-      /[\u0000-\u001F\u007F]/.test(studentName)
+      cleanName.length < 2 ||
+      cleanName.length > 40 ||
+      /[\u0000-\u001F\u007F]/.test(cleanName)
     ) {
       return res.status(400).json({
         error: "Enter a valid name (2-40 characters)"
       });
     }
 
-    const cleanName = studentName.trim();
-
     const hostPresent = await isHostPresent();
 
     if (!hostPresent) {
-      return res.status(409).json({
-        error: "Host is not in the room",
-        hostPresent: false
+      return res.status(403).json({
+        error: "Host is not in the room"
       });
     }
 
-    const token = new AccessToken(
-      LIVEKIT_API_KEY,
-      LIVEKIT_API_SECRET,
-      {
-        identity: `student-${randomUUID()}`,
-        name: cleanName,
-        ttl: "1h"
-      }
+    const identity = "student-" + crypto.randomUUID();
+
+    const token = await createToken(
+      identity,
+      cleanName,
+      false
     );
 
-    token.addGrant({
-      roomJoin: true,
-      room: ROOM_NAME,
-      canPublish: true,
-      canPublishData: true,
-      canSubscribe: true
-    });
-
     res.json({
+      success: true,
+      token,
       serverUrl: LIVEKIT_URL,
-      roomName: ROOM_NAME,
+      room: ROOM_NAME,
       studentName: cleanName,
-      hostName: HOST_NAME,
-      token: await token.toJwt()
+      hostName: HOST_NAME
     });
 
   } catch (error) {
-    console.error("Student token error:", error.message);
+    console.error("Student token error:", error);
+
     res.status(500).json({
       error: "Could not create student token"
     });
   }
 });
 
-// HOST: GET CONNECTED STUDENTS
-app.get(
-  "/api/host/participants",
-  hostOnly,
-  async (req, res) => {
-    try {
-      const hostPresent = await isHostPresent();
+// HOST: PARTICIPANT LIST
+app.get("/api/host/participants", hostOnly, async (req, res) => {
+  try {
+    const participants = await getRoomParticipants();
 
-      if (!hostPresent) {
-        return res.json({
-          success: true,
-          hostName: HOST_NAME,
-          students: [],
-          total: 0
-        });
-      }
+    const students = participants
+      .filter(p => p.identity.startsWith("student-"))
+      .map(p => ({
+        name: p.name || "Student",
+        identity: p.identity
+      }));
 
-      const participants =
-        await roomService.listParticipants(ROOM_NAME);
+    res.json({
+      success: true,
+      hostName: HOST_NAME,
+      total: students.length,
+      students
+    });
 
-      const students = participants
-        .filter(p => p.identity.startsWith("student-"))
-        .map(p => ({
-          name: p.name || "Unnamed Student",
-          identity: p.identity,
-          status: "Connected"
-        }));
-
-      res.json({
-        success: true,
-        hostName: HOST_NAME,
-        students,
-        total: students.length
-      });
-
-    } catch (error) {
-      console.error("Participants error:", error.message);
-
-      res.status(500).json({
-        success: false,
-        error: "Could not load participants"
-      });
-    }
+  } catch (error) {
+    res.status(500).json({
+      error: "Could not get participants"
+    });
   }
-);
+});
 
 // END LIVE
 app.post("/api/live/end", hostOnly, async (req, res) => {
   try {
-    const rooms = await roomService.listRooms([ROOM_NAME]);
-
-    if (rooms.some(r => r.name === ROOM_NAME)) {
-      await roomService.deleteRoom(ROOM_NAME);
-    }
+    await roomService.deleteRoom(ROOM_NAME);
 
     res.json({
-      status: "Live session ended"
+      success: true,
+      message: "Live session ended"
     });
 
   } catch (error) {
-    console.error("End live error:", error.message);
+    console.error("End live error:", error);
 
     res.status(500).json({
       error: "Could not end live session"
@@ -310,6 +304,12 @@ app.post("/api/live/end", hostOnly, async (req, res) => {
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Creative Nest Live running on port ${PORT}`);
+// Health check
+app.get("/", (req, res) => {
+  res.send("CreativeNest Live Backend is running!");
+});
+
+// Start server
+app.listen(PORT, () => {
+  console.log("CreativeNest server running on port " + PORT);
 });
