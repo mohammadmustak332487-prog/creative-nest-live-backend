@@ -13,13 +13,10 @@ const app = express();
 
 app.set("trust proxy", 1);
 
+app.use(cors());
 app.use(express.json({ limit: "20kb" }));
 app.use(express.static("public"));
 
-// CORS - No ALLOWED_ORIGIN
-app.use(cors());
-
-// Server settings
 const PORT = process.env.PORT || 10000;
 
 const LIVEKIT_URL = process.env.LIVEKIT_URL;
@@ -29,12 +26,9 @@ const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET;
 const HOST_PASSWORD = process.env.HOST_PASSWORD;
 const VIEWER_ACCESS_CODE = process.env.VIEWER_ACCESS_CODE;
 
-const HOST_NAME =
-  process.env.HOST_NAME || "CreativeNest Host";
-
+const HOST_NAME = process.env.HOST_NAME || "CreativeNest Host";
 const ROOM_NAME = "creative-nest-live-class";
 
-// Check environment variables
 if (
   !LIVEKIT_URL ||
   !LIVEKIT_API_KEY ||
@@ -49,9 +43,7 @@ if (!LIVEKIT_URL.startsWith("wss://")) {
   throw new Error("LIVEKIT_URL must start with wss://");
 }
 
-// LiveKit HTTP URL
-const LIVEKIT_HTTP_URL =
-  LIVEKIT_URL.replace(/^wss:/, "https:");
+const LIVEKIT_HTTP_URL = LIVEKIT_URL.replace(/^wss:/, "https:");
 
 const roomService = new RoomServiceClient(
   LIVEKIT_HTTP_URL,
@@ -59,7 +51,7 @@ const roomService = new RoomServiceClient(
   LIVEKIT_API_SECRET
 );
 
-// Rate limiter
+// API RATE LIMIT
 app.use("/api", rateLimit({
   windowMs: 60 * 1000,
   limit: 120,
@@ -67,12 +59,10 @@ app.use("/api", rateLimit({
   legacyHeaders: false
 }));
 
-// Pending and approved requests
+// JOIN REQUEST STORAGE
 const joinRequests = new Map();
-
 const REQUEST_EXPIRY = 5 * 60 * 1000;
 
-// Clean expired requests
 function cleanRequests() {
   const now = Date.now();
 
@@ -83,7 +73,7 @@ function cleanRequests() {
   }
 }
 
-// Secure comparison
+// SECURE PASSWORD COMPARISON
 function secureEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string") {
     return false;
@@ -97,7 +87,7 @@ function secureEqual(a, b) {
   return crypto.timingSafeEqual(x, y);
 }
 
-// Host authentication
+// HOST AUTHENTICATION
 function hostOnly(req, res, next) {
   const password = req.headers["x-host-password"];
 
@@ -110,12 +100,11 @@ function hostOnly(req, res, next) {
   next();
 }
 
-// Get participants
+// PARTICIPANTS
 async function getParticipants() {
   return await roomService.listParticipants(ROOM_NAME);
 }
 
-// Check host online
 async function isHostPresent() {
   try {
     const participants = await getParticipants();
@@ -123,15 +112,14 @@ async function isHostPresent() {
     return participants.some(p =>
       p.identity.startsWith("host-")
     );
-
   } catch {
     return false;
   }
 }
 
-// Generate LiveKit token
-async function createToken(identity, name, role) {
-
+// TOKEN GENERATOR
+// canPublish=false means public viewer is read-only.
+async function createToken(identity, name, canPublish = true) {
   const token = new AccessToken(
     LIVEKIT_API_KEY,
     LIVEKIT_API_SECRET,
@@ -145,17 +133,15 @@ async function createToken(identity, name, role) {
   token.addGrant({
     roomJoin: true,
     room: ROOM_NAME,
-
-    // Host and students can publish and subscribe
-    canPublish: true,
+    canPublish,
     canSubscribe: true,
-    canPublishData: true
+    canPublishData: canPublish
   });
 
   return await token.toJwt();
 }
 
-// Health check
+// HEALTH
 app.get("/", (req, res) => {
   res.send("CreativeNest Live Backend is running!");
 });
@@ -167,7 +153,7 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Live status
+// LIVE STATUS
 app.get("/api/live/status", async (req, res) => {
   try {
     const hostPresent = await isHostPresent();
@@ -176,11 +162,8 @@ app.get("/api/live/status", async (req, res) => {
       online: hostPresent,
       hostPresent,
       hostName: HOST_NAME,
-      message: hostPresent
-        ? "Host is live"
-        : "Host is not in the room"
+      message: hostPresent ? "Host is live" : "Host is offline"
     });
-
   } catch (error) {
     console.error(error);
 
@@ -203,13 +186,12 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
       });
     }
 
-    const identity =
-      "host-" + crypto.randomUUID();
+    const identity = "host-" + crypto.randomUUID();
 
     const token = await createToken(
       identity,
       HOST_NAME,
-      "host"
+      true
     );
 
     res.json({
@@ -229,7 +211,43 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
   }
 });
 
-// VIEWER REQUEST
+// PUBLIC VIEWER TOKEN
+// No access code or approval required.
+// Public viewers cannot publish camera, microphone or chat data.
+app.post("/api/token/public", async (req, res) => {
+  try {
+    if (!(await isHostPresent())) {
+      return res.status(403).json({
+        error: "Live is currently offline"
+      });
+    }
+
+    const identity = "public-" + crypto.randomUUID();
+
+    const token = await createToken(
+      identity,
+      "Public Viewer",
+      false
+    );
+
+    res.json({
+      success: true,
+      token,
+      serverUrl: LIVEKIT_URL,
+      room: ROOM_NAME,
+      viewerName: "Public Viewer"
+    });
+
+  } catch (error) {
+    console.error("Public token error:", error);
+
+    res.status(500).json({
+      error: "Could not create public viewer token"
+    });
+  }
+});
+
+// STUDENT JOIN REQUEST
 app.post("/api/viewer/request", async (req, res) => {
   try {
     cleanRequests();
@@ -266,8 +284,7 @@ app.post("/api/viewer/request", async (req, res) => {
       });
     }
 
-    const requestId =
-      crypto.randomBytes(32).toString("hex");
+    const requestId = crypto.randomBytes(32).toString("hex");
 
     joinRequests.set(requestId, {
       name: cleanName,
@@ -292,13 +309,11 @@ app.post("/api/viewer/request", async (req, res) => {
   }
 });
 
-// VIEWER CHECK REQUEST STATUS
+// STUDENT CHECK APPROVAL
 app.get("/api/viewer/request/:requestId", (req, res) => {
   cleanRequests();
 
-  const request = joinRequests.get(
-    req.params.requestId
-  );
+  const request = joinRequests.get(req.params.requestId);
 
   if (!request) {
     return res.status(404).json({
@@ -309,16 +324,14 @@ app.get("/api/viewer/request/:requestId", (req, res) => {
   if (request.status === "rejected") {
     return res.json({
       success: true,
-      status: "rejected",
-      message: "Host rejected your request"
+      status: "rejected"
     });
   }
 
   if (request.status === "pending") {
     return res.json({
       success: true,
-      status: "pending",
-      message: "Waiting for host approval"
+      status: "pending"
     });
   }
 
@@ -333,7 +346,7 @@ app.get("/api/viewer/request/:requestId", (req, res) => {
   });
 });
 
-// HOST VIEW REQUESTS
+// HOST REQUEST LIST
 app.get("/api/host/requests", hostOnly, (req, res) => {
   cleanRequests();
 
@@ -356,18 +369,15 @@ app.get("/api/host/requests", hostOnly, (req, res) => {
   });
 });
 
-// HOST APPROVE REQUEST
+// HOST APPROVE
 app.post(
   "/api/host/requests/:requestId/approve",
   hostOnly,
   async (req, res) => {
-
     try {
       cleanRequests();
 
-      const request = joinRequests.get(
-        req.params.requestId
-      );
+      const request = joinRequests.get(req.params.requestId);
 
       if (!request || request.status !== "pending") {
         return res.status(404).json({
@@ -381,13 +391,12 @@ app.post(
         });
       }
 
-      const identity =
-        "student-" + crypto.randomUUID();
+      const identity = "student-" + crypto.randomUUID();
 
       const token = await createToken(
         identity,
         request.name,
-        "student"
+        true
       );
 
       request.status = "approved";
@@ -409,17 +418,14 @@ app.post(
   }
 );
 
-// HOST REJECT REQUEST
+// HOST REJECT
 app.post(
   "/api/host/requests/:requestId/reject",
   hostOnly,
   (req, res) => {
-
     cleanRequests();
 
-    const request = joinRequests.get(
-      req.params.requestId
-    );
+    const request = joinRequests.get(req.params.requestId);
 
     if (!request || request.status !== "pending") {
       return res.status(404).json({
@@ -442,16 +448,13 @@ app.get(
   "/api/host/participants",
   hostOnly,
   async (req, res) => {
-
     try {
       const participants = await getParticipants();
 
       const students = participants
-        .filter(p =>
-          p.identity.startsWith("student-")
-        )
+        .filter(p => p.identity.startsWith("student-"))
         .map(p => ({
-          name: p.name || "Viewer",
+          name: p.name || "Student",
           identity: p.identity
         }));
 
@@ -472,12 +475,11 @@ app.get(
   }
 );
 
-// HOST REMOVE VIEWER
+// HOST REMOVE STUDENT
 app.post(
   "/api/host/participants/remove",
   hostOnly,
   async (req, res) => {
-
     try {
       const { identity } = req.body;
 
@@ -486,7 +488,7 @@ app.post(
         !identity.startsWith("student-")
       ) {
         return res.status(400).json({
-          error: "Invalid viewer identity"
+          error: "Invalid student identity"
         });
       }
 
@@ -497,14 +499,14 @@ app.post(
 
       res.json({
         success: true,
-        message: "Viewer removed"
+        message: "Student removed"
       });
 
     } catch (error) {
-      console.error("Remove viewer error:", error);
+      console.error("Remove student error:", error);
 
       res.status(500).json({
-        error: "Could not remove viewer"
+        error: "Could not remove student"
       });
     }
   }
@@ -531,9 +533,7 @@ app.post("/api/live/end", hostOnly, async (req, res) => {
   }
 });
 
-// Start server
+// START SERVER
 app.listen(PORT, () => {
-  console.log(
-    `CreativeNest Live running on port ${PORT}`
-  );
+  console.log(`CreativeNest Live running on port ${PORT}`);
 });
