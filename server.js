@@ -94,7 +94,6 @@ function secureEqual(a, b) {
 
 function cleanName(value) {
   if (typeof value !== "string") return "";
-
   return value.trim();
 }
 
@@ -244,9 +243,6 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
 });
 
 // PUBLIC VIEWER TOKEN
-// Viewer joins with entered name.
-// Camera/microphone publishing disabled.
-// Chat data publishing enabled.
 
 app.post("/api/token/public", async (req, res) => {
   try {
@@ -484,7 +480,7 @@ app.post(
 );
 
 // HOST PARTICIPANTS
-// Only approved students are returned.
+// STUDENTS + PUBLIC VIEWERS
 
 app.get(
   "/api/host/participants",
@@ -494,10 +490,16 @@ app.get(
       const participants = await getParticipants();
 
       const students = participants
-        .filter(p => p.identity.startsWith("student-"))
+        .filter(p =>
+          p.identity.startsWith("student-") ||
+          p.identity.startsWith("public-")
+        )
         .map(p => ({
-          name: p.name || "Student",
-          identity: p.identity
+          name: p.name || "Viewer",
+          identity: p.identity,
+          type: p.identity.startsWith("public-")
+            ? "Public Viewer"
+            : "Student"
         }));
 
       res.json({
@@ -517,7 +519,7 @@ app.get(
   }
 );
 
-// HOST REMOVE STUDENT
+// HOST REMOVE STUDENT OR PUBLIC VIEWER
 
 app.post(
   "/api/host/participants/remove",
@@ -528,10 +530,22 @@ app.post(
 
       if (
         typeof identity !== "string" ||
-        !identity.startsWith("student-")
+        !/^(student|public)-[0-9a-f-]{36}$/i.test(identity)
       ) {
         return res.status(400).json({
-          error: "Invalid student identity"
+          error: "Invalid viewer identity"
+        });
+      }
+
+      const participants = await getParticipants();
+
+      const target = participants.find(
+        p => p.identity === identity
+      );
+
+      if (!target) {
+        return res.status(404).json({
+          error: "Viewer is not currently connected"
         });
       }
 
@@ -540,16 +554,25 @@ app.post(
         identity
       );
 
+      // Invalidate matching approved request in memory
+      for (const request of joinRequests.values()) {
+        if (request.identity === identity) {
+          request.status = "rejected";
+          request.token = null;
+        }
+      }
+
       res.json({
         success: true,
-        message: "Student removed"
+        message: "Viewer removed successfully",
+        identity
       });
 
     } catch (error) {
-      console.error("Remove student error:", error);
+      console.error("Remove viewer error:", error);
 
       res.status(500).json({
-        error: "Could not remove student"
+        error: "Could not remove viewer"
       });
     }
   }
