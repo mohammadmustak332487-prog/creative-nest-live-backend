@@ -158,7 +158,7 @@ async function requestJoin(){
  status.textContent="Sending request...";
 
  try{
-  let r=await fetch("/api/viewer/request",{
+  let r=await fetch("https://creative-nest-live.onrender.com/api/viewer/request",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify({
@@ -181,7 +181,7 @@ async function requestJoin(){
 
 async function checkApproval(id){
  try{
-  let r=await fetch("/api/viewer/request/"+encodeURIComponent(id));
+  let r=await fetch("https://creative-nest-live.onrender.com/api/viewer/request/"+encodeURIComponent(id));
   let d=await r.json();
 
   if(!r.ok)throw Error(d.error||"Approval failed");
