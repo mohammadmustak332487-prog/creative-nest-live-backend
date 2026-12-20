@@ -29,6 +29,7 @@ const VIEWER_ACCESS_CODE = process.env.VIEWER_ACCESS_CODE;
 const HOST_NAME = process.env.HOST_NAME || "CreativeNest Host";
 const ROOM_NAME = "creative-nest-live-class";
 
+// CHECK ENVIRONMENT VARIABLES
 if (
   !LIVEKIT_URL ||
   !LIVEKIT_API_KEY ||
@@ -51,7 +52,7 @@ const roomService = new RoomServiceClient(
   LIVEKIT_API_SECRET
 );
 
-// API RATE LIMIT
+// RATE LIMIT
 app.use("/api", rateLimit({
   windowMs: 60 * 1000,
   limit: 120,
@@ -73,7 +74,7 @@ function cleanRequests() {
   }
 }
 
-// SECURE PASSWORD COMPARISON
+// SECURE COMPARISON
 function secureEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string") {
     return false;
@@ -118,8 +119,13 @@ async function isHostPresent() {
 }
 
 // TOKEN GENERATOR
-// canPublish=false means public viewer is read-only.
-async function createToken(identity, name, canPublish = true) {
+// Camera/microphone permission and chat permission are separate.
+async function createToken(
+  identity,
+  name,
+  canPublish = true,
+  canPublishData = true
+) {
   const token = new AccessToken(
     LIVEKIT_API_KEY,
     LIVEKIT_API_SECRET,
@@ -135,7 +141,7 @@ async function createToken(identity, name, canPublish = true) {
     room: ROOM_NAME,
     canPublish,
     canSubscribe: true,
-    canPublishData: canPublish
+    canPublishData
   });
 
   return await token.toJwt();
@@ -191,6 +197,7 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
     const token = await createToken(
       identity,
       HOST_NAME,
+      true,
       true
     );
 
@@ -212,8 +219,8 @@ app.post("/api/token/host", hostOnly, async (req, res) => {
 });
 
 // PUBLIC VIEWER TOKEN
-// No access code or approval required.
-// Public viewers cannot publish camera, microphone or chat data.
+// Public viewers can send and receive chat data.
+// They cannot publish camera or microphone.
 app.post("/api/token/public", async (req, res) => {
   try {
     if (!(await isHostPresent())) {
@@ -227,7 +234,8 @@ app.post("/api/token/public", async (req, res) => {
     const token = await createToken(
       identity,
       "Public Viewer",
-      false
+      false,
+      true
     );
 
     res.json({
@@ -396,6 +404,7 @@ app.post(
       const token = await createToken(
         identity,
         request.name,
+        true,
         true
       );
 
