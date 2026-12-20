@@ -144,6 +144,16 @@ let mic=true,camera=true;
 let facing="user",timer=null;
 let tiles={};
 
+// PUBLIC VIEWER FILTER
+
+function isPublicViewer(participant){
+ return !!participant &&
+        typeof participant.identity==="string" &&
+        participant.identity.startsWith("public-");
+}
+
+// API
+
 async function api(path,method="GET",body){
  const options={
   method,
@@ -177,7 +187,11 @@ async function api(path,method="GET",body){
  return d;
 }
 
+// VIDEO TILES
+
 function getTile(identity){
+ if(identity.startsWith("public-"))return null;
+
  if(tiles[identity])return tiles[identity];
 
  let box=document.createElement("div");
@@ -194,6 +208,7 @@ function getTile(identity){
  document.getElementById("videos").append(box);
 
  tiles[identity]={box,videoArea,label};
+
  updateCount();
 
  return tiles[identity];
@@ -214,9 +229,19 @@ function cleanIdentity(identity){
  }
 }
 
+// TRACK ATTACH
+
 function addTrack(track,participant){
+
+ if(isPublicViewer(participant)){
+  track.detach().forEach(el=>el.remove());
+  return;
+ }
+
  let identity=participant.identity;
  let t=getTile(identity);
+
+ if(!t)return;
 
  if(track.kind==="video"){
   t.videoArea.innerHTML="";
@@ -238,7 +263,10 @@ function addTrack(track,participant){
  }
 }
 
+// START LIVE
+
 async function startLive(){
+
  const btn=document.getElementById("startBtn");
  const status=document.getElementById("status");
 
@@ -253,6 +281,7 @@ async function startLive(){
  status.textContent="Connecting to server...";
 
  try{
+
   let d=await api("/token/host","POST");
 
   if(!d.token||!d.serverUrl){
@@ -264,38 +293,79 @@ async function startLive(){
    dynacast:true
   });
 
-  room.on(LivekitClient.RoomEvent.TrackSubscribed,
-   (track,publication,participant)=>{
-    addTrack(track,participant);
-   });
+  // SUBSCRIBED TRACK
 
-  room.on(LivekitClient.RoomEvent.TrackUnsubscribed,
+  room.on(
+   LivekitClient.RoomEvent.TrackSubscribed,
    (track,publication,participant)=>{
+    if(isPublicViewer(participant)){
+     track.detach().forEach(el=>el.remove());
+     return;
+    }
+
+    addTrack(track,participant);
+   }
+  );
+
+  // UNSUBSCRIBED TRACK
+
+  room.on(
+   LivekitClient.RoomEvent.TrackUnsubscribed,
+   (track,publication,participant)=>{
+
     track.detach().forEach(el=>el.remove());
+
+    if(isPublicViewer(participant))return;
 
     if(track.kind==="video"){
      let t=tiles[participant.identity];
      if(t)t.videoArea.innerHTML="";
     }
-  });
+   }
+  );
 
-  room.on(LivekitClient.RoomEvent.ParticipantConnected,p=>{
-   getTile(p.identity);
-  });
+  // PARTICIPANT CONNECTED
 
-  room.on(LivekitClient.RoomEvent.ParticipantDisconnected,p=>{
-   cleanIdentity(p.identity);
-  });
+  room.on(
+   LivekitClient.RoomEvent.ParticipantConnected,
+   participant=>{
 
-  room.on(LivekitClient.RoomEvent.DataReceived,payload=>{
-   try{
-    let m=JSON.parse(new TextDecoder().decode(payload));
+    if(isPublicViewer(participant))return;
 
-    if(m.type==="chat"){
-     showMessage(m.name,m.text);
-    }
-   }catch(e){}
-  });
+    getTile(participant.identity);
+   }
+  );
+
+  // PARTICIPANT DISCONNECTED
+
+  room.on(
+   LivekitClient.RoomEvent.ParticipantDisconnected,
+   participant=>{
+    cleanIdentity(participant.identity);
+   }
+  );
+
+  // CHAT - PUBLIC VIEWER CHAT IS ALLOWED
+
+  room.on(
+   LivekitClient.RoomEvent.DataReceived,
+   (payload,participant)=>{
+
+    try{
+     let m=JSON.parse(
+      new TextDecoder().decode(payload)
+     );
+
+     if(m.type==="chat"){
+      showMessage(
+       m.name || participant?.name || "Viewer",
+       m.text || ""
+      );
+     }
+
+    }catch(e){}
+   }
+  );
 
   await room.connect(d.serverUrl,d.token);
 
@@ -308,24 +378,36 @@ async function startLive(){
   document.getElementById("liveStatus").textContent="● LIVE";
   document.getElementById("liveStatus").style.color="#4ade80";
 
+  // HOST TILE
+
   getTile("Host");
 
   room.localParticipant.videoTrackPublications.forEach(p=>{
    if(p.track)addTrack(p.track,{identity:"Host"});
   });
 
-  room.remoteParticipants.forEach(p=>{
-   getTile(p.identity);
+  // EXISTING PARTICIPANTS
+  // PUBLIC VIEWERS ARE SKIPPED
 
-   p.trackPublications.forEach(pub=>{
-    if(pub.track)addTrack(pub.track,p);
+  room.remoteParticipants.forEach(participant=>{
+
+   if(isPublicViewer(participant))return;
+
+   getTile(participant.identity);
+
+   participant.trackPublications.forEach(publication=>{
+    if(publication.track){
+     addTrack(publication.track,participant);
+    }
    });
+
   });
 
   timer=setInterval(refreshPanel,3000);
   await refreshPanel();
 
  }catch(e){
+
   status.textContent=e.message;
 
   if(room){
@@ -337,6 +419,8 @@ async function startLive(){
  }
 }
 
+// MIC
+
 async function toggleMic(){
  if(!room)return;
 
@@ -346,10 +430,13 @@ async function toggleMic(){
 
   document.getElementById("micBtn").textContent=
    mic?"🎤 Mic ON":"🔇 Mic OFF";
+
  }catch(e){
   alert(e.message);
  }
 }
+
+// CAMERA
 
 async function toggleCamera(){
  if(!room)return;
@@ -360,15 +447,19 @@ async function toggleCamera(){
 
   document.getElementById("camBtn").textContent=
    camera?"📷 Camera ON":"🚫 Camera OFF";
+
  }catch(e){
   alert(e.message);
  }
 }
 
+// FLIP CAMERA
+
 async function flipCamera(){
  if(!room)return;
 
  try{
+
   let old=room.localParticipant.getTrackPublication(
    LivekitClient.Track.Source.Camera
   );
@@ -414,8 +505,12 @@ async function flipCamera(){
  }
 }
 
+// REFRESH REQUESTS AND STUDENTS
+
 async function refreshPanel(){
+
  try{
+
   let r=await api("/host/requests");
 
   let box=document.getElementById("requests");
@@ -426,6 +521,7 @@ async function refreshPanel(){
   }
 
   (r.requests||[]).forEach(x=>{
+
    let div=document.createElement("div");
    div.className="item";
 
@@ -438,9 +534,15 @@ async function refreshPanel(){
 
    yes.onclick=async()=>{
     yes.disabled=true;
+
     try{
-     await api("/host/requests/"+encodeURIComponent(x.requestId)+"/approve","POST");
+     await api(
+      "/host/requests/"+encodeURIComponent(x.requestId)+"/approve",
+      "POST"
+     );
+
      await refreshPanel();
+
     }catch(e){
      alert(e.message);
      yes.disabled=false;
@@ -453,9 +555,15 @@ async function refreshPanel(){
 
    no.onclick=async()=>{
     no.disabled=true;
+
     try{
-     await api("/host/requests/"+encodeURIComponent(x.requestId)+"/reject","POST");
+     await api(
+      "/host/requests/"+encodeURIComponent(x.requestId)+"/reject",
+      "POST"
+     );
+
      await refreshPanel();
+
     }catch(e){
      alert(e.message);
      no.disabled=false;
@@ -474,9 +582,12 @@ async function refreshPanel(){
   let seen=new Set();
 
   (p.students||[]).forEach(s=>{
-   if(seen.has(s.name))return;
 
-   seen.add(s.name);
+   if(s.identity && s.identity.startsWith("public-"))return;
+
+   if(seen.has(s.identity || s.name))return;
+
+   seen.add(s.identity || s.name);
 
    let div=document.createElement("div");
    div.className="item";
@@ -494,13 +605,17 @@ async function refreshPanel(){
  }
 }
 
+// CHAT
+
 async function sendMessage(){
+
  let input=document.getElementById("message");
  let text=input.value.trim();
 
  if(!text||!room)return;
 
  try{
+
   await room.localParticipant.publishData(
    new TextEncoder().encode(JSON.stringify({
     type:"chat",
@@ -520,6 +635,7 @@ async function sendMessage(){
 }
 
 function showMessage(name,text){
+
  let d=document.createElement("div");
  d.className="msg";
 
@@ -536,7 +652,10 @@ function showMessage(name,text){
  chat.scrollTop=chat.scrollHeight;
 }
 
+// END LIVE
+
 async function endLive(){
+
  if(!confirm("Are you sure you want to end the live stream?"))return;
 
  clearInterval(timer);
