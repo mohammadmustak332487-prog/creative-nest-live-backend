@@ -31,6 +31,7 @@ input,button{
 }
 input{background:#263750;color:white;width:100%}
 button{background:#2563eb;color:white;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
 .red{background:#dc2626}
 .green{background:#059669}
 .grid{
@@ -65,7 +66,7 @@ button{background:#2563eb;color:white;cursor:pointer}
  justify-content:space-between;gap:4px;flex-wrap:wrap
 }
 .small{font-size:11px;color:#b7c9dd}
-#status{color:#fbbf24}
+#status{color:#fbbf24;white-space:pre-wrap}
 #studio{display:none}
 @media(max-width:600px){
  main{padding:6px}
@@ -85,11 +86,12 @@ button{background:#2563eb;color:white;cursor:pointer}
 </header>
 
 <main>
+
 <div class="card" id="login">
 <h3>Host Login</h3>
 <input id="password" type="password" placeholder="Host Password">
-<button onclick="startLive()">Start Live</button>
-<p id="status"></p>
+<button id="startBtn" onclick="startLive()">Start Live</button>
+<p id="status">Enter Host Password</p>
 </div>
 
 <div id="studio">
@@ -134,21 +136,44 @@ onkeydown="if(event.key==='Enter')sendMessage()">
 </main>
 
 <script>
-let room,hostPassword="",mic=true,camera=true;
-let facing="user",timer;
+const API="https://creative-nest-live.onrender.com";
+
+let room=null;
+let hostPassword="";
+let mic=true,camera=true;
+let facing="user",timer=null;
 let tiles={};
 
 async function api(path,method="GET",body){
- let r=await fetch("/api"+path,{
+ const options={
   method,
   headers:{
    "Content-Type":"application/json",
    "x-host-password":hostPassword
-  },
-  body:body?JSON.stringify(body):undefined
- });
- let d=await r.json();
- if(!r.ok)throw Error(d.error||"Request failed");
+  }
+ };
+
+ if(body!==undefined){
+  options.body=JSON.stringify(body);
+ }
+
+ const r=await fetch(API+"/api"+path,options);
+ const raw=await r.text();
+
+ let d;
+
+ try{
+  d=JSON.parse(raw);
+ }catch(e){
+  throw new Error(
+   "Server response ("+r.status+"): "+raw.slice(0,180)
+  );
+ }
+
+ if(!r.ok){
+  throw new Error(d.error||"Request failed ("+r.status+")");
+ }
+
  return d;
 }
 
@@ -157,6 +182,7 @@ function getTile(identity){
 
  let box=document.createElement("div");
  box.className="tile";
+
  let videoArea=document.createElement("div");
  videoArea.className="videoArea";
 
@@ -169,6 +195,7 @@ function getTile(identity){
 
  tiles[identity]={box,videoArea,label};
  updateCount();
+
  return tiles[identity];
 }
 
@@ -179,6 +206,7 @@ function updateCount(){
 
 function cleanIdentity(identity){
  let t=tiles[identity];
+
  if(t){
   t.box.remove();
   delete tiles[identity];
@@ -192,13 +220,16 @@ function addTrack(track,participant){
 
  if(track.kind==="video"){
   t.videoArea.innerHTML="";
+
   let el=track.attach();
   el.autoplay=true;
   el.playsInline=true;
   el.style.width="100%";
   el.style.height="115px";
   el.style.objectFit="cover";
+
   t.videoArea.append(el);
+
  }else if(track.kind==="audio"){
   let el=track.attach();
   el.autoplay=true;
@@ -208,15 +239,26 @@ function addTrack(track,participant){
 }
 
 async function startLive(){
+ const btn=document.getElementById("startBtn");
+ const status=document.getElementById("status");
+
  hostPassword=document.getElementById("password").value.trim();
 
  if(!hostPassword){
-  document.getElementById("status").textContent="Enter Host Password";
+  status.textContent="Enter Host Password";
   return;
  }
 
+ btn.disabled=true;
+ status.textContent="Connecting to server...";
+
  try{
   let d=await api("/token/host","POST");
+
+  if(!d.token||!d.serverUrl){
+   throw new Error("Server did not return LiveKit token or URL");
+  }
+
   room=new LivekitClient.Room({
    adaptiveStream:true,
    dynacast:true
@@ -230,6 +272,7 @@ async function startLive(){
   room.on(LivekitClient.RoomEvent.TrackUnsubscribed,
    (track,publication,participant)=>{
     track.detach().forEach(el=>el.remove());
+
     if(track.kind==="video"){
      let t=tiles[participant.identity];
      if(t)t.videoArea.innerHTML="";
@@ -247,7 +290,10 @@ async function startLive(){
   room.on(LivekitClient.RoomEvent.DataReceived,payload=>{
    try{
     let m=JSON.parse(new TextDecoder().decode(payload));
-    if(m.type==="chat")showMessage(m.name,m.text);
+
+    if(m.type==="chat"){
+     showMessage(m.name,m.text);
+    }
    }catch(e){}
   });
 
@@ -258,6 +304,7 @@ async function startLive(){
 
   document.getElementById("login").style.display="none";
   document.getElementById("studio").style.display="block";
+
   document.getElementById("liveStatus").textContent="● LIVE";
   document.getElementById("liveStatus").style.color="#4ade80";
 
@@ -269,41 +316,63 @@ async function startLive(){
 
   room.remoteParticipants.forEach(p=>{
    getTile(p.identity);
+
    p.trackPublications.forEach(pub=>{
     if(pub.track)addTrack(pub.track,p);
    });
   });
 
   timer=setInterval(refreshPanel,3000);
-  refreshPanel();
+  await refreshPanel();
 
  }catch(e){
-  document.getElementById("status").textContent=e.message;
+  status.textContent=e.message;
+
+  if(room){
+   try{await room.disconnect()}catch(err){}
+   room=null;
+  }
+
+  btn.disabled=false;
  }
 }
 
 async function toggleMic(){
  if(!room)return;
- mic=!mic;
- await room.localParticipant.setMicrophoneEnabled(mic);
- document.getElementById("micBtn").textContent=
- mic?"🎤 Mic ON":"🔇 Mic OFF";
+
+ try{
+  mic=!mic;
+  await room.localParticipant.setMicrophoneEnabled(mic);
+
+  document.getElementById("micBtn").textContent=
+   mic?"🎤 Mic ON":"🔇 Mic OFF";
+ }catch(e){
+  alert(e.message);
+ }
 }
 
 async function toggleCamera(){
  if(!room)return;
- camera=!camera;
- await room.localParticipant.setCameraEnabled(camera);
- document.getElementById("camBtn").textContent=
- camera?"📷 Camera ON":"🚫 Camera OFF";
+
+ try{
+  camera=!camera;
+  await room.localParticipant.setCameraEnabled(camera);
+
+  document.getElementById("camBtn").textContent=
+   camera?"📷 Camera ON":"🚫 Camera OFF";
+ }catch(e){
+  alert(e.message);
+ }
 }
 
 async function flipCamera(){
  if(!room)return;
+
  try{
   let old=room.localParticipant.getTrackPublication(
    LivekitClient.Track.Source.Camera
   );
+
   if(old&&old.track){
    await room.localParticipant.unpublishTrack(old.track);
    old.track.stop();
@@ -317,23 +386,29 @@ async function flipCamera(){
   });
 
   let track=tracks.find(t=>t.kind==="video");
+
   if(!track)throw Error("Camera not found");
 
   await room.localParticipant.publishTrack(track);
   await room.localParticipant.setCameraEnabled(true);
 
   camera=true;
+
   document.getElementById("camBtn").textContent="📷 Camera ON";
 
   let t=tiles["Host"];
+
   if(t){
    t.videoArea.innerHTML="";
+
    let el=track.attach();
    el.style.width="100%";
    el.style.height="115px";
    el.style.objectFit="cover";
+
    t.videoArea.append(el);
   }
+
  }catch(e){
   alert("Camera switch failed: "+e.message);
  }
@@ -342,37 +417,49 @@ async function flipCamera(){
 async function refreshPanel(){
  try{
   let r=await api("/host/requests");
+
   let box=document.getElementById("requests");
   box.innerHTML="";
 
-  if(!r.requests.length){
+  if(!r.requests||!r.requests.length){
    box.textContent="No pending requests";
   }
 
-  r.requests.forEach(x=>{
+  (r.requests||[]).forEach(x=>{
    let div=document.createElement("div");
    div.className="item";
+
    let name=document.createElement("span");
    name.textContent=x.name;
 
    let yes=document.createElement("button");
    yes.textContent="✓";
    yes.className="green";
+
    yes.onclick=async()=>{
+    yes.disabled=true;
     try{
-     await api("/host/requests/"+x.requestId+"/approve","POST");
-     refreshPanel();
-    }catch(e){alert(e.message)}
+     await api("/host/requests/"+encodeURIComponent(x.requestId)+"/approve","POST");
+     await refreshPanel();
+    }catch(e){
+     alert(e.message);
+     yes.disabled=false;
+    }
    };
 
    let no=document.createElement("button");
    no.textContent="✕";
    no.className="red";
+
    no.onclick=async()=>{
+    no.disabled=true;
     try{
-     await api("/host/requests/"+x.requestId+"/reject","POST");
-     refreshPanel();
-    }catch(e){alert(e.message)}
+     await api("/host/requests/"+encodeURIComponent(x.requestId)+"/reject","POST");
+     await refreshPanel();
+    }catch(e){
+     alert(e.message);
+     no.disabled=false;
+    }
    };
 
    div.append(name,yes,no);
@@ -380,60 +467,98 @@ async function refreshPanel(){
   });
 
   let p=await api("/host/participants");
+
   let area=document.getElementById("participants");
   area.innerHTML="";
 
   let seen=new Set();
+
   (p.students||[]).forEach(s=>{
    if(seen.has(s.name))return;
+
    seen.add(s.name);
+
    let div=document.createElement("div");
    div.className="item";
    div.textContent=s.name;
+
    area.append(div);
   });
 
-  if(!area.children.length)area.textContent="No participants";
+  if(!area.children.length){
+   area.textContent="No participants";
+  }
 
- }catch(e){console.log(e)}
+ }catch(e){
+  console.log("Panel refresh:",e.message);
+ }
 }
 
 async function sendMessage(){
  let input=document.getElementById("message");
  let text=input.value.trim();
+
  if(!text||!room)return;
 
  try{
   await room.localParticipant.publishData(
    new TextEncoder().encode(JSON.stringify({
-    type:"chat",name:"Host",text
+    type:"chat",
+    name:"Host",
+    text
    })),
    {reliable:true}
   );
+
   showMessage("Host",text);
   input.value="";
- }catch(e){console.log(e)}
+
+ }catch(e){
+  console.log(e);
+  alert("Message failed: "+e.message);
+ }
 }
 
 function showMessage(name,text){
  let d=document.createElement("div");
  d.className="msg";
+
  let b=document.createElement("b");
  b.textContent=name+": ";
+
  let s=document.createElement("span");
  s.textContent=text;
+
  d.append(b,s);
+
  let chat=document.getElementById("chat");
  chat.append(d);
  chat.scrollTop=chat.scrollHeight;
 }
 
 async function endLive(){
+ if(!confirm("Are you sure you want to end the live stream?"))return;
+
  clearInterval(timer);
- try{await api("/live/end","POST")}catch(e){}
- if(room)await room.disconnect();
+
+ try{
+  await api("/live/end","POST");
+ }catch(e){
+  console.log("End live API:",e.message);
+ }
+
+ if(room){
+  try{await room.disconnect()}catch(e){}
+  room=null;
+ }
+
  location.reload();
 }
+
+window.addEventListener("beforeunload",()=>{
+ if(timer)clearInterval(timer);
+});
 </script>
+
 </body>
 </html>
