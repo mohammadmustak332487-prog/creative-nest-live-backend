@@ -143,8 +143,7 @@ function cleanTile(identity){
 }
 
 function isVisibleParticipant(person){
- if(!publicMode)return true;
- return person.identity.startsWith("host-");
+ return true;
 }
 
 function addTrack(track,person){
