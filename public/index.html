@@ -17,6 +17,7 @@ h3{font-size:14px;margin:0 0 9px}
 input,button{padding:9px;border:0;border-radius:7px;margin:3px;font-size:12px}
 input{background:#263750;color:white;width:100%}
 button{background:#2563eb;color:white}
+button:disabled{opacity:.5}
 .red{background:#dc2626}
 .green{background:#059669}
 .grid{display:grid;grid-template-columns:2fr 1fr;gap:8px}
@@ -30,6 +31,7 @@ button{background:#2563eb;color:white}
 #classroom{display:none}
 #status{color:#fbbf24}
 .small{font-size:11px;color:#b7c9dd}
+#publicStatus{color:#fbbf24}
 @media(max-width:600px){
  .grid{grid-template-columns:1fr}
  .videos{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -48,11 +50,19 @@ button{background:#2563eb;color:white}
 
 <main>
 <div class="card" id="login">
-<h3>Join Live stream</h3>
+<h3>Join Live stream with</h3>
+ <h4>FO LOIN WITH HOST PASSCODE 05122008</h4>
 <input id="name" placeholder="Your Name">
 <input id="code" placeholder="Access Code">
 <button id="joinBtn" onclick="requestJoin()">Join Live</button>
 <p id="status">Enter your details</p>
+
+<hr style="border-color:#263750;margin:12px 0">
+
+<h3>👁 Public Live</h3>
+<p class="small">Watch the Host's live stream without login or access code.</p>
+<button class="green" id="publicBtn" onclick="watchPublicLive()">Watch Public Live</button>
+<p id="publicStatus"></p>
 </div>
 
 <div id="classroom">
@@ -61,15 +71,20 @@ button{background:#2563eb;color:white}
 <div class="card">
 <h3>🎥 Live Video Room <span class="small" id="count"></span></h3>
 <div id="videos" class="videos"></div>
-<div class="controls">
+
+<div class="controls" id="studentControls">
 <button id="micBtn" onclick="toggleMic()">🎤 Mic ON</button>
 <button id="camBtn" onclick="toggleCamera()">📷 Camera ON</button>
 <button onclick="flipCamera()">🔄 Flip</button>
 <button class="red" onclick="leaveLive()">Leave</button>
 </div>
+
+<div class="controls" id="publicControls" style="display:none">
+<button class="red" onclick="leaveLive()">Leave Live</button>
+</div>
 </div>
 
-<div class="card">
+<div class="card" id="chatCard">
 <h3>💬 Live Messages</h3>
 <div id="chat"></div>
 <input id="message" placeholder="Write message..." onkeydown="if(event.key==='Enter')sendMessage()">
@@ -77,7 +92,7 @@ button{background:#2563eb;color:white}
 </div>
 </div>
 
-<div class="card">
+<div class="card" id="peopleCard">
 <h3>👥 Connected Participants</h3>
 <div id="people" class="small"></div>
 </div>
@@ -86,9 +101,12 @@ button{background:#2563eb;color:white}
 </main>
 
 <script>
+const API="https://creative-nest-live.onrender.com";
+
 let room=null,poll=null,myName="";
 let mic=true,camera=true,facing="user";
 let tiles={};
+let publicMode=false;
 
 function getTile(identity){
  if(tiles[identity])return tiles[identity];
@@ -124,7 +142,14 @@ function cleanTile(identity){
  }
 }
 
+function isVisibleParticipant(person){
+ if(!publicMode)return true;
+ return person.identity.startsWith("host-");
+}
+
 function addTrack(track,person){
+ if(!isVisibleParticipant(person))return;
+
  let t=getTile(person.identity);
 
  if(track.kind==="video"){
@@ -158,7 +183,7 @@ async function requestJoin(){
  status.textContent="Sending request...";
 
  try{
-  let r=await fetch("https://creative-nest-live.onrender.com/api/viewer/request",{
+  let r=await fetch(API+"/api/viewer/request",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify({
@@ -181,7 +206,7 @@ async function requestJoin(){
 
 async function checkApproval(id){
  try{
-  let r=await fetch("https://creative-nest-live.onrender.com/api/viewer/request/"+encodeURIComponent(id));
+  let r=await fetch(API+"/api/viewer/request/"+encodeURIComponent(id));
   let d=await r.json();
 
   if(!r.ok)throw Error(d.error||"Approval failed");
@@ -195,7 +220,7 @@ async function checkApproval(id){
   if(d.status==="approved"){
    clearInterval(poll);
    document.getElementById("status").textContent="Connecting...";
-   await connectLive(d);
+   await connectLive(d,false);
   }
  }catch(e){
   clearInterval(poll);
@@ -204,7 +229,34 @@ async function checkApproval(id){
  }
 }
 
-async function connectLive(d){
+async function watchPublicLive(){
+ let btn=document.getElementById("publicBtn");
+ let status=document.getElementById("publicStatus");
+
+ btn.disabled=true;
+ status.textContent="Connecting to Public Live...";
+
+ try{
+  let r=await fetch(API+"/api/token/public",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"}
+  });
+
+  let d=await r.json();
+  if(!r.ok)throw Error(d.error||"Public Live is unavailable");
+
+  myName="Public Viewer";
+  await connectLive(d,true);
+
+ }catch(e){
+  status.textContent=e.message;
+  btn.disabled=false;
+ }
+}
+
+async function connectLive(d,isPublic=false){
+ publicMode=isPublic;
+
  try{
   room=new LivekitClient.Room({
    adaptiveStream:true,
@@ -213,27 +265,34 @@ async function connectLive(d){
 
   room.on(LivekitClient.RoomEvent.TrackSubscribed,
    (track,publication,person)=>{
-    addTrack(track,person);
+    if(isVisibleParticipant(person)){
+     addTrack(track,person);
+    }
    });
 
   room.on(LivekitClient.RoomEvent.TrackUnsubscribed,
    (track,publication,person)=>{
     track.detach().forEach(el=>el.remove());
-    if(track.kind==="video"){
+
+    if(isVisibleParticipant(person)&&track.kind==="video"){
      let t=tiles[person.identity];
      if(t)t.videoArea.innerHTML="";
     }
-  });
+   });
 
   room.on(LivekitClient.RoomEvent.ParticipantConnected,p=>{
-   getTile(p.identity);
+   if(isVisibleParticipant(p))getTile(p.identity);
+   updatePeople();
   });
 
   room.on(LivekitClient.RoomEvent.ParticipantDisconnected,p=>{
    cleanTile(p.identity);
+   updatePeople();
   });
 
   room.on(LivekitClient.RoomEvent.DataReceived,payload=>{
+   if(publicMode)return;
+
    try{
     let m=JSON.parse(new TextDecoder().decode(payload));
     if(m.type==="chat")showMessage(m.name,m.text);
@@ -242,32 +301,58 @@ async function connectLive(d){
 
   await room.connect(d.serverUrl,d.token);
 
-  await room.localParticipant.setCameraEnabled(true);
-  await room.localParticipant.setMicrophoneEnabled(true);
+  if(!publicMode){
+   await room.localParticipant.setCameraEnabled(true);
+   await room.localParticipant.setMicrophoneEnabled(true);
+  }
 
   document.getElementById("login").style.display="none";
   document.getElementById("classroom").style.display="block";
   document.getElementById("liveStatus").textContent="● LIVE";
   document.getElementById("liveStatus").style.color="#4ade80";
 
-  getTile("You");
+  if(publicMode){
+   document.getElementById("studentControls").style.display="none";
+   document.getElementById("publicControls").style.display="flex";
+   document.getElementById("chatCard").style.display="none";
+   document.getElementById("peopleCard").style.display="none";
+  }else{
+   document.getElementById("studentControls").style.display="flex";
+   document.getElementById("publicControls").style.display="none";
+   document.getElementById("chatCard").style.display="block";
+   document.getElementById("peopleCard").style.display="block";
 
-  room.localParticipant.videoTrackPublications.forEach(p=>{
-   if(p.track)addTrack(p.track,{identity:"You"});
-  });
+   getTile("You");
+
+   room.localParticipant.videoTrackPublications.forEach(p=>{
+    if(p.track)addTrack(p.track,{identity:"You"});
+   });
+  }
 
   room.remoteParticipants.forEach(p=>{
-   getTile(p.identity);
-   p.trackPublications.forEach(pub=>{
-    if(pub.track)addTrack(pub.track,p);
-   });
+   if(isVisibleParticipant(p)){
+    getTile(p.identity);
+    p.trackPublications.forEach(pub=>{
+     if(pub.track)addTrack(pub.track,p);
+    });
+   }
   });
 
   updatePeople();
 
  }catch(e){
-  document.getElementById("status").textContent=e.message;
-  document.getElementById("joinBtn").disabled=false;
+  if(room){
+   try{await room.disconnect()}catch(err){}
+   room=null;
+  }
+
+  if(publicMode){
+   document.getElementById("publicStatus").textContent=e.message;
+   document.getElementById("publicBtn").disabled=false;
+  }else{
+   document.getElementById("status").textContent=e.message;
+   document.getElementById("joinBtn").disabled=false;
+  }
  }
 }
 
@@ -275,7 +360,7 @@ function updatePeople(){
  let area=document.getElementById("people");
  area.innerHTML="";
 
- if(!room)return;
+ if(!room||publicMode)return;
 
  let names=["You"];
  room.remoteParticipants.forEach(p=>names.push(p.identity));
@@ -288,7 +373,7 @@ function updatePeople(){
 }
 
 async function toggleMic(){
- if(!room)return;
+ if(!room||publicMode)return;
  mic=!mic;
  await room.localParticipant.setMicrophoneEnabled(mic);
  document.getElementById("micBtn").textContent=
@@ -296,7 +381,7 @@ async function toggleMic(){
 }
 
 async function toggleCamera(){
- if(!room)return;
+ if(!room||publicMode)return;
  camera=!camera;
  await room.localParticipant.setCameraEnabled(camera);
  document.getElementById("camBtn").textContent=
@@ -304,7 +389,7 @@ async function toggleCamera(){
 }
 
 async function flipCamera(){
- if(!room)return;
+ if(!room||publicMode)return;
 
  try{
   let old=room.localParticipant.getTrackPublication(
@@ -347,6 +432,8 @@ async function flipCamera(){
 }
 
 async function sendMessage(){
+ if(publicMode)return;
+
  let input=document.getElementById("message");
  let text=input.value.trim();
 
