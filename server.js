@@ -17,7 +17,7 @@ app.use(cors());
 app.use(express.json({ limit: "20kb" }));
 app.use(express.static("public"));
 
-const PORT = process.env.PORT || 10000;
+const PORT = process.env.PORT || 7000;
 
 const LIVEKIT_URL = process.env.LIVEKIT_URL;
 const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY;
@@ -55,7 +55,7 @@ const roomService = new RoomServiceClient(
 
 app.use("/api", rateLimit({
   windowMs: 60 * 1000,
-  limit: 120,
+  limit: 50,
   standardHeaders: "draft-8",
   legacyHeaders: false
 }));
